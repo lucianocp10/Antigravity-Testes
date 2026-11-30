@@ -6,6 +6,7 @@ on:
     paths:
       - 'sistema-circulatorio/**'
       - 'Metamorfose da Rã 3D/**'
+      - 'ciclo-menstrual-fertilizacao-3d/**'
       - 'index.html'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
@@ -37,6 +38,8 @@ jobs:
           cp sistema-circulatorio/index.html _site/sistema-circulatorio/index.html
           cp -R sistema-circulatorio/assets _site/sistema-circulatorio/assets
           cp -R "Metamorfose da Rã 3D" "_site/Metamorfose da Rã 3D"
+          mkdir -p _site/ciclo-menstrual-fertilizacao-3d
+          cp ciclo-menstrual-fertilizacao-3d/index.html _site/ciclo-menstrual-fertilizacao-3d/index.html
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

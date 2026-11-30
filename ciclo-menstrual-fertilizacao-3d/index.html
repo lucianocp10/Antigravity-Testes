@@ -1,0 +1,2850 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Simulação 3D · Ciclo Menstrual, Hormônios e Fecundação</title>
+<style>
+:root{
+  --bg-deep:#08040d;
+  --panel-bg:rgba(19, 10, 26, 0.76);
+  --panel-border:rgba(255, 206, 178, 0.17);
+  --txt:#f9f1f5;
+  --txt-dim:#c8b4c2;
+  --gold:#ffcf78;
+  --fsh:#4ce5d4;
+  --lh:#ffc947;
+  --est:#ff70a6;
+  --prog:#c084fc;
+  --hcg:#6ee7b7;
+  --crimson:#e64965;
+  --radius:16px;
+}
+*{box-sizing:border-box}
+html,body{
+  margin:0;padding:0;width:100%;height:100%;overflow:hidden;
+  background:radial-gradient(circle at 68% 36%, #291229 0%, #140819 52%, #07030a 100%);
+  color:var(--txt);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  user-select:none;-webkit-user-select:none;
+}
+#stage3d{
+  position:fixed;inset:0;width:100%;height:100%;z-index:1;
+  cursor:grab;touch-action:none;
+}
+#stage3d:active{cursor:grabbing}
+
+/* Loading & Error Overlays */
+#loader{
+  position:fixed;inset:0;z-index:100;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+  background:radial-gradient(circle at 50% 45%, #241026, #09040e 75%);
+  transition:opacity .45s ease;
+}
+#loader.done{opacity:0;pointer-events:none}
+.spinner{
+  width:46px;height:46px;border-radius:50%;
+  border:3px solid rgba(255,207,120,.18);
+  border-top-color:var(--gold);
+  animation:spin .9s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+#loaderText{font-size:14px;color:var(--txt-dim);letter-spacing:.3px;text-align:center;max-width:340px;padding:0 16px}
+#errorFallback{
+  display:none;position:fixed;inset:0;z-index:110;
+  align-items:center;justify-content:center;padding:24px;
+  background:rgba(10,5,15,.95);text-align:center;
+}
+#errorFallback .err-card{
+  max-width:480px;background:#1d0f24;border:1px solid var(--panel-border);
+  border-radius:18px;padding:24px;line-height:1.55;
+}
+#errorFallback h2{margin:0 0 10px;color:var(--gold);font-size:20px}
+
+/* 3D Projected Callouts */
+#labelsLayer{
+  position:fixed;inset:0;z-index:5;pointer-events:none;overflow:hidden;
+}
+.callout{
+  position:absolute;left:0;top:0;
+  transform:translate(-50%,-100%);
+  display:flex;flex-direction:column;align-items:center;
+  transition:opacity .25s ease;
+  will-change:transform,opacity;
+}
+.callout-pill{
+  background:rgba(14,7,20,.84);
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  border:1px solid rgba(255,214,176,.32);
+  border-radius:999px;padding:4px 10px;
+  font-size:11.5px;font-weight:650;letter-spacing:.2px;
+  color:#fff6f0;white-space:nowrap;
+  box-shadow:0 4px 14px rgba(0,0,0,.45);
+}
+.callout-stem{width:1.5px;height:12px;background:rgba(255,214,176,.55)}
+.callout-dot{
+  width:6px;height:6px;border-radius:50%;
+  background:var(--gold);box-shadow:0 0 8px var(--gold);
+}
+
+/* HUD Layout */
+#hud{
+  position:fixed;inset:0;z-index:10;pointer-events:none;
+  display:flex;flex-direction:column;justify-content:space-between;
+  padding:10px 12px;gap:8px;
+}
+.hud-top,.hud-mid,.hud-bottom{pointer-events:none}
+
+/* Top Bar */
+.hud-top{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;
+}
+.brand-box,.ctrl-group{
+  pointer-events:auto;
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+  background:var(--panel-bg);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  border:1px solid var(--panel-border);
+  border-radius:12px;padding:5px 9px;
+  box-shadow:0 8px 26px rgba(0,0,0,.35);
+}
+.brand-dot{
+  width:9px;height:9px;border-radius:50%;
+  background:radial-gradient(circle at 35% 35%, #fff2c6, #e78d7d);
+  box-shadow:0 0 10px rgba(255,200,140,.7);
+  flex-shrink:0;
+}
+.brand-title{font-size:12.5px;font-weight:750;letter-spacing:.15px;white-space:nowrap}
+.brand-sub{font-size:10px;color:var(--txt-dim);display:block}
+
+/* Segmented Scenario Switcher */
+.seg{
+  display:inline-flex;background:rgba(8,4,13,.65);
+  border-radius:9px;padding:2px;gap:2px;border:1px solid rgba(255,255,255,.09);
+}
+button{
+  font:inherit;color:var(--txt);background:rgba(255,255,255,.07);
+  border:1px solid rgba(255,255,255,.12);border-radius:8px;
+  padding:5px 8px;font-size:11.5px;font-weight:600;cursor:pointer;
+  transition:background .18s,border-color .18s,transform .1s,color .18s;
+}
+button:hover:not(:disabled){background:rgba(255,255,255,.15);border-color:rgba(255,207,120,.45)}
+button:active:not(:disabled){transform:scale(.97)}
+button:disabled{opacity:.38;cursor:default}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+
+.seg button{border:none;background:transparent;padding:4px 8px;font-size:11px;border-radius:7px;color:var(--txt-dim)}
+.seg button.active-a{background:linear-gradient(135deg,#206b54,#144b3c);color:#d7fff0;box-shadow:0 0 12px rgba(110,231,183,.25)}
+.seg button.active-b{background:linear-gradient(135deg,#8c2c4a,#5c1b30);color:#ffe4ec;box-shadow:0 0 12px rgba(230,73,101,.28)}
+.seg button.active-cam{background:rgba(255,207,120,.22);color:var(--gold);border:1px solid rgba(255,207,120,.35)}
+.btn-on{background:rgba(255,207,120,.2);border-color:rgba(255,207,120,.45);color:var(--gold)}
+
+/* Middle Stage Layout */
+.hud-mid{
+  flex:1;min-height:0;
+  display:flex;align-items:flex-end;justify-content:space-between;gap:10px;
+}
+.info-card{
+  pointer-events:auto;
+  width:min(325px, 27.5vw);max-height:100%;overflow-y:auto;
+  background:var(--panel-bg);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border:1px solid var(--panel-border);
+  border-radius:var(--radius);padding:12px 14px;
+  box-shadow:0 14px 36px rgba(0,0,0,.45);
+}
+.info-card::-webkit-scrollbar{width:5px}
+.info-card::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:4px}
+
+.stage-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px;flex-wrap:wrap}
+.phase-badge{
+  font-size:10px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;
+  padding:3px 8px;border-radius:999px;
+  background:rgba(255,207,120,.16);border:1px solid rgba(255,207,120,.35);color:var(--gold);
+}
+.phase-badge.scen-a{background:rgba(110,231,183,.15);border-color:rgba(110,231,183,.4);color:var(--hcg)}
+.phase-badge.scen-b{background:rgba(230,73,101,.18);border-color:rgba(230,73,101,.42);color:#ff9ab0}
+.day-tag{font-size:11.5px;font-weight:700;color:#ffe6d2}
+
+#stageTitle{margin:3px 0 6px;font-size:clamp(15px,1.4vw,18px);line-height:1.2;color:#fff7f9}
+#stageDesc{margin:0 0 8px;font-size:12.2px;line-height:1.48;color:#eadde6}
+#stageDesc strong{color:var(--gold);font-weight:700}
+
+.hormone-pills{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:6px;
+}
+.hpill{
+  display:flex;align-items:center;justify-content:space-between;gap:5px;
+  background:rgba(8,4,13,.52);border:1px solid rgba(255,255,255,.08);
+  border-radius:8px;padding:4px 7px;font-size:10.5px;
+}
+.hpill-left{display:flex;align-items:center;gap:5px;font-weight:700}
+.hdot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.hval{font-size:10px;color:var(--txt-dim);font-weight:600}
+
+.branch-cta{
+  margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.1);
+  display:flex;flex-direction:column;gap:6px;
+}
+.branch-cta-label{font-size:11px;color:var(--gold);font-weight:700}
+.branch-btns{display:flex;gap:6px;flex-wrap:wrap}
+.branch-btns button{flex:1;min-width:120px;padding:6px 8px;font-size:11px}
+.btn-a{background:rgba(24,95,72,.65);border-color:rgba(110,231,183,.45);color:#d7fff0}
+.btn-b{background:rgba(122,34,61,.65);border-color:rgba(255,130,160,.45);color:#ffe4ec}
+.btn-restart{
+  background:linear-gradient(135deg,#c93e5a,#8e233b);
+  border-color:rgba(255,190,205,.55);color:#fff;font-weight:750;
+  animation:softPulse 2s ease-in-out infinite;
+}
+@keyframes softPulse{0%,100%{box-shadow:0 0 0 0 rgba(230,73,101,.45)}50%{box-shadow:0 0 18px 2px rgba(230,73,101,.5)}}
+
+/* Chart Card */
+.chart-card{
+  pointer-events:auto;
+  width:min(345px, 28.5vw);
+  background:var(--panel-bg);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border:1px solid var(--panel-border);
+  border-radius:var(--radius);padding:10px 12px 8px;
+  box-shadow:0 14px 36px rgba(0,0,0,.45);
+}
+.chart-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px;flex-wrap:wrap}
+.chart-title{font-size:11px;font-weight:750;letter-spacing:.3px;color:#f5e5ee;text-transform:uppercase}
+.chart-legend{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:9.5px;color:var(--txt-dim)}
+.chart-legend span{display:inline-flex;align-items:center;gap:3px}
+.chart-legend i{width:6px;height:6px;border-radius:50%;display:inline-block}
+#hormoneChart{width:100%;height:132px;display:block;border-radius:9px;background:rgba(7,3,11,.55)}
+
+/* Bottom Timeline Deck */
+.hud-bottom{
+  pointer-events:auto;
+  background:var(--panel-bg);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border:1px solid var(--panel-border);
+  border-radius:var(--radius);padding:8px 12px;
+  box-shadow:0 12px 32px rgba(0,0,0,.48);
+  display:flex;flex-direction:column;gap:6px;
+}
+.timeline-row{display:flex;align-items:center;gap:10px}
+.step-nodes{
+  position:relative;flex:1;display:grid;grid-template-columns:repeat(7,1fr);gap:4px;
+}
+.step-btn{
+  background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);
+  border-radius:8px;padding:5px 6px;font-size:11px;font-weight:600;color:var(--txt-dim);
+  text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.step-btn.active{
+  background:rgba(255,207,120,.2);border-color:rgba(255,207,120,.65);color:#fff7e8;
+}
+.step-btn.passed{
+  background:rgba(255,207,120,.08);border-color:rgba(255,207,120,.24);color:#e6ced9;
+}
+.scrubber-wrap{display:flex;align-items:center;gap:10px}
+#scrubber{
+  flex:1;accent-color:var(--gold);height:6px;cursor:pointer;margin:0;
+}
+.controls-row{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+}
+.transport{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.play-btn{
+  background:linear-gradient(135deg,#e39a79,#c35a77);
+  border-color:rgba(255,220,200,.45);color:#fff;padding:6px 14px;
+}
+.hint-keys{font-size:11px;color:var(--txt-dim)}
+
+/* Cinema / Projection Mode (hide side panels) */
+body.cinema .info-card,
+body.cinema .chart-card{display:none}
+
+/* Responsive adjustments */
+@media (max-width:960px){
+  .info-card{width:min(320px,46vw)}
+  .chart-card{width:min(320px,46vw)}
+  #hormoneChart{height:130px}
+}
+@media (max-width:740px){
+  .hud-mid{flex-direction:column;align-items:stretch;justify-content:flex-end}
+  .info-card{width:100%;max-height:29vh}
+  .chart-card{display:none}
+  .step-nodes{gap:2px}
+  .step-btn{font-size:10px;padding:4px 2px}
+  .hint-keys{display:none}
+}
+</style>
+</head>
+<body>
+
+<canvas id="stage3d" aria-label="Simulação 3D interativa do ciclo menstrual, hormônios e fecundação"></canvas>
+<div id="labelsLayer" aria-hidden="true"></div>
+
+<div id="loader">
+  <div class="spinner"></div>
+  <div id="loaderText">Carregando cena 3D orgânica e texturas celulares…</div>
+</div>
+
+<div id="errorFallback">
+  <div class="err-card">
+    <h2>Não foi possível iniciar a simulação 3D</h2>
+    <p id="errMsg">Verifique sua conexão com a internet para carregar o motor Three.js ou utilize um navegador moderno com WebGL ativado.</p>
+  </div>
+</div>
+
+<div id="hud">
+  <header class="hud-top">
+    <div class="brand-box">
+      <div class="brand-dot"></div>
+      <div>
+        <span class="brand-title">Ciclo da Fertilização &amp; Hormônios</span>
+        <span class="brand-sub">Arraste para girar · Role para aproximar</span>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="seg" role="group" aria-label="Desfecho após ovulação">
+        <button id="scenA" title="Cenário A: Ocorre gravidez (fecundação)">Cenário A · Gravidez</button>
+        <button id="scenB" title="Cenário B: Não ocorre gravidez (menstruação)">Cenário B · Sem Gravidez</button>
+      </div>
+
+      <div class="seg" role="group" aria-label="Modo de câmera">
+        <button data-cam="auto" class="active-cam">Automático</button>
+        <button data-cam="macro">Anatomia 3D</button>
+        <button data-cam="micro">Close-up CGI</button>
+        <button data-cam="ovary">Ovário</button>
+        <button data-cam="uterus">Útero</button>
+      </div>
+
+      <button id="btnLabels" class="btn-on" title="Mostrar/ocultar rótulos 3D">Rótulos 3D</button>
+      <button id="btnCinema" title="Ocultar painéis para projeção">Painéis</button>
+      <button id="btnCenter" title="Centralizar câmera (Tecla R)">Centralizar</button>
+      <button id="btnFull" title="Tela cheia">Tela cheia</button>
+    </div>
+  </header>
+
+  <div class="hud-mid">
+    <aside class="info-card" aria-live="polite">
+      <div class="stage-meta">
+        <span class="phase-badge" id="phaseBadge">Etapa 1 de 7</span>
+        <span class="day-tag" id="dayTag">Dias 1 a 5</span>
+      </div>
+      <h1 id="stageTitle">Fase Menstrual — Início do Ciclo</h1>
+      <p id="stageDesc"></p>
+      <div class="hormone-pills" id="hormonePills"></div>
+      <div class="branch-cta" id="branchCta"></div>
+    </aside>
+
+    <section class="chart-card" aria-label="Gráfico hormonal e do endométrio">
+      <div class="chart-head">
+        <span class="chart-title">Níveis Hormonais &amp; Endométrio</span>
+        <div class="chart-legend">
+          <span><i style="background:var(--fsh)"></i>FSH</span>
+          <span><i style="background:var(--lh)"></i>LH</span>
+          <span><i style="background:var(--est)"></i>Estrógenos</span>
+          <span><i style="background:var(--prog)"></i>Progesterona</span>
+          <span id="legHcg" style="display:none"><i style="background:var(--hcg)"></i>hCG</span>
+        </div>
+      </div>
+      <canvas id="hormoneChart" width="520" height="210"></canvas>
+    </section>
+  </div>
+
+  <footer class="hud-bottom">
+    <div class="step-nodes" id="stepNodes"></div>
+    <div class="scrubber-wrap">
+      <input id="scrubber" type="range" min="0" max="7" step="0.005" value="0.2" aria-label="Linha do tempo do ciclo">
+    </div>
+    <div class="controls-row">
+      <div class="transport">
+        <button class="play-btn" id="btnPlay">❚❚ Pausar</button>
+        <button id="btnPrev">← Etapa anterior</button>
+        <button id="btnNext">Próxima etapa →</button>
+        <button id="btnRestart">↺ Recomeçar (Dia 1)</button>
+        <select id="speedSel" aria-label="Velocidade da simulação" style="font:inherit;font-size:12px;background:rgba(255,255,255,.08);color:var(--txt);border:1px solid rgba(255,255,255,.15);border-radius:8px;padding:5px 8px;cursor:pointer">
+          <option value="0.5">0,5×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.5">1,5×</option>
+        </select>
+      </div>
+      <span class="hint-keys">Espaço: Play/Pausa · ←/→: Etapas · A/B: Cenário · R: Centralizar</span>
+    </div>
+  </footer>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ============================================================================
+   1. LOADER MULTI-CDN PARA THREE.JS r147
+============================================================================ */
+const CDN_URLS = [
+  'https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js',
+  'https://unpkg.com/three@0.147.0/build/three.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/three.js/r147/three.min.js'
+];
+
+function loadThree(idx = 0) {
+  if (window.THREE) return Promise.resolve(window.THREE);
+  if (idx >= CDN_URLS.length) {
+    return Promise.reject(new Error('Não foi possível baixar a biblioteca Three.js dos servidores CDN.'));
+  }
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = CDN_URLS[idx];
+    s.async = true;
+    s.onload = () => window.THREE ? resolve(window.THREE) : loadThree(idx + 1).then(resolve, reject);
+    s.onerror = () => loadThree(idx + 1).then(resolve, reject);
+    document.head.appendChild(s);
+  });
+}
+
+function showFail(msg) {
+  document.getElementById('loader').classList.add('done');
+  const box = document.getElementById('errorFallback');
+  document.getElementById('errMsg').textContent = msg;
+  box.style.display = 'flex';
+}
+
+/* ============================================================================
+   2. DADOS BIOLÓGICOS EXATOS DAS ETAPAS (CONFORME ROTEIRO)
+============================================================================ */
+const SHARED_STAGES = [
+  {
+    id: 1,
+    short: '1. Menstrual',
+    badge: 'Início · Fase Menstrual',
+    dayLabel: 'Dias 1 a 5 (média 3 a 7 dias)',
+    title: 'O "Start" do Ciclo: Fase Menstrual',
+    desc: 'O <strong>primeiro dia da menstruação</strong> marca o início oficial do ciclo menstrual, período que dura em média de três a sete dias. Com os hormônios ovarianos em níveis basais, parte do <strong>endométrio</strong> descama e é eliminada pela vagina.',
+    cam: 'uterus',
+    labels: ['hipofise', 'ovario', 'endometrio', 'vagina']
+  },
+  {
+    id: 2,
+    short: '2. Proliferativa',
+    badge: 'Fase Proliferativa',
+    dayLabel: 'Dias 6 a 12',
+    title: 'Estímulo Hormonal e Crescimento',
+    desc: 'A <strong>glândula hipófise</strong> libera o hormônio folículo-estimulante (<strong>FSH</strong>), que estimula o desenvolvimento do <strong>folículo ovariano</strong> (onde está o <strong>ovócito secundário</strong>). À medida que cresce, esse folículo produz <strong>estrógenos</strong>, que promovem o espessamento e crescimento do <strong>endométrio</strong>.',
+    cam: 'macro',
+    labels: ['hipofise', 'fsh', 'foliculo', 'estrogenos', 'endometrio']
+  },
+  {
+    id: 3,
+    short: '3. Ovulação',
+    badge: 'Ovulação',
+    dayLabel: 'Por volta do 14º dia',
+    title: 'Liberação do Ovócito Secundário',
+    desc: 'Sob a ação de um pico do hormônio luteinizante (<strong>LH</strong>), também produzido pela <strong>hipófise</strong>, o folículo ovariano amadurecido se rompe e libera o <strong>ovócito secundário</strong> na <strong>tuba uterina</strong>.',
+    cam: 'ovary',
+    labels: ['hipofise', 'lh', 'foliculo', 'ovocito', 'tuba']
+  },
+  {
+    id: 4,
+    short: '4. Secretória',
+    badge: 'Fase Secretória',
+    dayLabel: 'Dias 16 a 28',
+    title: 'Preparação Final do Útero',
+    desc: 'Após a ovulação, o folículo rompido transforma-se no <strong>corpo lúteo</strong>, que passa a produzir <strong>estrógenos</strong> e <strong>progesterona</strong>. A progesterona estimula o desenvolvimento de <strong>vasos sanguíneos no endométrio</strong>, deixando-o pronto para receber e nutrir um possível embrião.',
+    cam: 'macro',
+    labels: ['corpoluteo', 'progesterona', 'vasos', 'endometrio']
+  }
+];
+
+const BRANCH_STAGES = {
+  A: [
+    {
+      id: 5,
+      short: '5A. Fecundação',
+      badge: 'Cenário A · Ocorre Gravidez',
+      dayLabel: 'Tuba Uterina → Nidação',
+      title: 'Fecundação e Nidação',
+      desc: 'Um <strong>espermatozoide</strong> une-se ao <strong>ovócito secundário</strong> na tuba uterina, formando o <strong>zigoto</strong>, que se divide sucessivamente até formar o <strong>embrião</strong> e se aloja (<strong>nidação</strong>) no endométrio espesso e vascularizado.',
+      cam: 'micro_or_nid',
+      labels: ['ovocitoMicro', 'spermMicro', 'embriao', 'endometrio']
+    },
+    {
+      id: 6,
+      short: '6A. Manutenção',
+      badge: 'Cenário A · Início da Gestação',
+      dayLabel: 'Formação Inicial da Placenta',
+      title: 'Manutenção Hormonal',
+      desc: 'Com a <strong>formação inicial da placenta</strong>, ela passa a produzir um hormônio específico (<strong>hCG</strong>) que mantém o <strong>corpo lúteo ativo</strong> no ovário, evitando sua degeneração.',
+      cam: 'macro',
+      labels: ['placenta', 'hcg', 'corpoluteo', 'endometrio']
+    },
+    {
+      id: 7,
+      short: '7A. Bloqueio',
+      badge: 'Cenário A · Início da Gestação',
+      dayLabel: 'Novo Ciclo Bloqueado',
+      title: 'Bloqueio de Novo Ciclo (Início da Gestação)',
+      desc: 'O corpo lúteo continua liberando <strong>estrógenos e progesterona</strong>, mantendo o endométrio intacto e impedindo nova ovulação ou menstruação. <strong>A partir do 3º mês</strong>, a própria placenta assume essa produção hormonal e o corpo lúteo se degenera.',
+      cam: 'macro',
+      labels: ['hipofiseBloq', 'placenta', 'corpoluteo', 'endometrio']
+    }
+  ],
+  B: [
+    {
+      id: 5,
+      short: '5B. Degeneração',
+      badge: 'Cenário B · Sem Gravidez',
+      dayLabel: 'Tuba Uterina · Sem Fecundação',
+      title: 'Degeneração do Ovócito',
+      desc: 'Sem a ocorrência de fecundação na tuba uterina, o <strong>ovócito secundário degenera</strong> progressivamente e é <strong>absorvido pelo organismo</strong>.',
+      cam: 'micro',
+      labels: ['ovocitoDeg']
+    },
+    {
+      id: 6,
+      short: '6B. Queda Horm.',
+      badge: 'Cenário B · Sem Gravidez',
+      dayLabel: 'Corpo Albicante',
+      title: 'Queda Hormonal Brusca',
+      desc: 'Sem sinal de gravidez, o <strong>corpo lúteo degenera</strong>, transformando-se em uma cicatriz esbranquiçada chamada <strong>corpo albicante</strong>, e interrompe a produção de <strong>estrógenos e progesterona</strong>.',
+      cam: 'ovary',
+      labels: ['corpoalbicante', 'vasos', 'endometrio']
+    },
+    {
+      id: 7,
+      short: '7B. Menstruação',
+      badge: 'Cenário B · Recomeço do Ciclo',
+      dayLabel: 'Novo Ciclo · Dia 1',
+      title: 'Menstruação e Recomeço do Ciclo',
+      desc: 'A <strong>queda brusca de progesterona</strong> provoca a descamação e eliminação parcial do <strong>endométrio</strong> (células e sangue) pela <strong>vagina</strong>. Esse sangramento caracteriza a <strong>menstruação</strong> e marca o <strong>recomeço de um novo ciclo menstrual</strong>.',
+      cam: 'uterus',
+      labels: ['endometrio', 'vagina', 'corpoalbicante']
+    }
+  ]
+};
+
+function getStageMeta(u, scen) {
+  const idx = Math.min(6, Math.max(0, Math.floor(u)));
+  if (idx < 4) return { meta: SHARED_STAGES[idx], idx, local: Math.min(1, Math.max(0, u - idx)) };
+  return { meta: BRANCH_STAGES[scen][idx - 4], idx, local: Math.min(1, Math.max(0, u - idx)) };
+}
+
+/* ============================================================================
+   3. MODELO FISIOLÓGICO CONTÍNUO DE HORMÔNIOS & ENDOMÉTRIO
+============================================================================ */
+function smoothstep(a, b, x) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+function lerp(a, b, t) { return a + (b - a) * t; }
+function gauss(x, mu, sig) { const d = (x - mu) / sig; return Math.exp(-0.5 * d * d); }
+
+function evalBiology(u, scen) {
+  // u in [0, 7]
+  let fsh = 0.16, lh = 0.10, est = 0.12, prog = 0.06, hcg = 0.0, endo = 0.20, vasc = 0.15;
+
+  // Base shared cycle (u = 0..4)
+  fsh = 0.16 + 0.34 * gauss(u, 1.35, 0.55) + 0.30 * gauss(u, 2.25, 0.22);
+  lh  = 0.10 + 0.88 * gauss(u, 2.24, 0.17);
+  est = 0.12 + 0.74 * gauss(u, 1.95, 0.42) + 0.44 * gauss(u, 3.45, 0.65);
+  prog = 0.06 + 0.84 * smoothstep(2.45, 3.55, Math.min(u, 4.0));
+
+  // Endometrium thickness: sheds in 0..1, proliferates in 1..2, secretes in 3..4
+  if (u < 1.0) {
+    endo = lerp(0.58, 0.16, smoothstep(0.0, 0.88, u));
+    vasc = lerp(0.40, 0.10, smoothstep(0.0, 0.85, u));
+  } else if (u < 2.0) {
+    endo = lerp(0.16, 0.65, smoothstep(1.0, 2.0, u));
+    vasc = lerp(0.10, 0.36, smoothstep(1.0, 2.0, u));
+  } else if (u < 3.0) {
+    endo = lerp(0.65, 0.72, smoothstep(2.0, 3.0, u));
+    vasc = lerp(0.36, 0.46, smoothstep(2.0, 3.0, u));
+  } else if (u < 4.0) {
+    endo = lerp(0.72, 0.96, smoothstep(3.0, 3.9, u));
+    vasc = lerp(0.46, 0.94, smoothstep(3.05, 3.95, u));
+  } else if (scen === 'A') {
+    // Pregnancy: hCG rises at implantation (u ~ 4.75), maintains CL, high E2 & P4, blocks FSH/LH
+    const nid = smoothstep(4.65, 5.2, u);
+    const plac = smoothstep(4.85, 6.2, u);
+    hcg = 0.94 * plac;
+    est = lerp(0.56, 0.88, smoothstep(4.0, 6.8, u));
+    prog = lerp(0.86, 0.96, smoothstep(4.0, 6.8, u));
+    fsh = lerp(0.16, 0.05, smoothstep(4.0, 6.2, u));
+    lh  = lerp(0.10, 0.04, smoothstep(4.0, 6.2, u));
+    endo = lerp(0.96, 1.00, nid);
+    vasc = lerp(0.94, 1.00, nid);
+  } else {
+    // Non-pregnancy: CL degenerates in 5..6 (u=4.8..6.0), P4 & E2 crash -> menstruation in 6..7
+    const clDrop = smoothstep(4.9, 6.0, u);
+    est = lerp(0.54, 0.10, clDrop);
+    prog = lerp(0.84, 0.06, clDrop);
+    fsh = lerp(0.15, 0.30, smoothstep(5.8, 7.0, u));
+    lh = 0.09;
+    if (u < 6.0) {
+      endo = lerp(0.96, 0.85, smoothstep(5.0, 6.0, u));
+      vasc = lerp(0.94, 0.58, smoothstep(5.0, 6.0, u));
+    } else {
+      endo = lerp(0.85, 0.16, smoothstep(6.05, 6.95, u));
+      vasc = lerp(0.58, 0.12, smoothstep(6.0, 6.95, u));
+    }
+  }
+
+  return { fsh, lh, est, prog, hcg, endo, vasc };
+}
+
+function levelWord(v) {
+  if (v >= 0.72) return 'Pico / Alto';
+  if (v >= 0.36) return 'Moderado';
+  if (v >= 0.17) return 'Baixo';
+  return 'Basal / Suprimido';
+}
+
+/* ============================================================================
+   4. GERADORES PROCEDURAIS DE TEXTURAS ORGÂNICAS (WORLEY / CELULAR / VASCULAR)
+============================================================================ */
+function hash2(ix, iy) {
+  const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+function hash2b(ix, iy) {
+  const n = Math.sin(ix * 269.5 + iy * 183.3) * 29481.2134;
+  return n - Math.floor(n);
+}
+function valueNoise2D(x, y, period) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const wx0 = ((ix % period) + period) % period;
+  const wy0 = ((iy % period) + period) % period;
+  const wx1 = (wx0 + 1) % period;
+  const wy1 = (wy0 + 1) % period;
+  const a = hash2(wx0, wy0), b = hash2(wx1, wy0);
+  const c = hash2(wx0, wy1), d = hash2(wx1, wy1);
+  return lerp(lerp(a, b, ux), lerp(c, d, ux), uy);
+}
+function fbmTileable(u, v, baseFreq = 6) {
+  let sum = 0, amp = 0.55, freq = baseFreq;
+  for (let o = 0; o < 3; o++) {
+    sum += amp * valueNoise2D(u * freq, v * freq, freq);
+    freq *= 2;
+    amp *= 0.45;
+  }
+  return sum;
+}
+
+// Worley celular sem emendas para a superfície do ovócito (como na imagem de referência)
+function worleyCellular(u, v, cells) {
+  const gx = u * cells, gy = v * cells;
+  const ix = Math.floor(gx), iy = Math.floor(gy);
+  let d1 = 9, d2 = 9;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const cx = ix + dx, cy = iy + dy;
+      const wx = ((cx % cells) + cells) % cells;
+      const wy = ((cy % cells) + cells) % cells;
+      const px = cx + 0.16 + 0.68 * hash2(wx, wy);
+      const py = cy + 0.16 + 0.68 * hash2b(wx, wy);
+      const ddx = gx - px, ddy = gy - py;
+      const dist = Math.sqrt(ddx * ddx + ddy * ddy);
+      if (dist < d1) { d2 = d1; d1 = dist; }
+      else if (dist < d2) { d2 = dist; }
+    }
+  }
+  return { d1, d2 };
+}
+
+function makeOocyteTextures(THREE) {
+  const size = 512;
+  const cAlb = document.createElement('canvas'); cAlb.width = cAlb.height = size;
+  const cBump = document.createElement('canvas'); cBump.width = cBump.height = size;
+  const cRough = document.createElement('canvas'); cRough.width = cRough.height = size;
+
+  const ctxA = cAlb.getContext('2d'), imgA = ctxA.createImageData(size, size);
+  const ctxB = cBump.getContext('2d'), imgB = ctxB.createImageData(size, size);
+  const ctxR = cRough.getContext('2d'), imgR = ctxR.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      // Domain warp suave para poros orgânicos não geométricos
+      const warpU = u + 0.018 * (fbmTileable(u + 0.31, v + 0.71, 6) - 0.5);
+      const warpV = v + 0.018 * (fbmTileable(u + 0.83, v + 0.17, 6) - 0.5);
+
+      const wLarge = worleyCellular(warpU, warpV, 12);
+      const wSmall = worleyCellular(u, v, 26);
+      const grain = fbmTileable(u, v, 14);
+
+      // d1 pequeno = fundo das crateras; d1 grande = bordas/cristas celulares
+      const pit = smoothstep(0.10, 0.56, wLarge.d1);
+      const microPit = smoothstep(0.14, 0.52, wSmall.d1);
+      const height = Math.min(1, Math.max(0, pit * 0.72 + microPit * 0.18 + grain * 0.14));
+
+      // Paleta fiel à foto: crateras ameixa-escuro (#200e19) -> paredes malva-castanho (#563644) -> cristas rosadas (#946971)
+      let r, g, b;
+      if (height < 0.48) {
+        const k = height / 0.48;
+        r = lerp(32, 86, k);
+        g = lerp(14, 54, k);
+        b = lerp(25, 68, k);
+      } else {
+        const k = (height - 0.48) / 0.52;
+        r = lerp(86, 152, k);
+        g = lerp(54, 108, k);
+        b = lerp(68, 114, k);
+      }
+
+      const idx = (y * size + x) * 4;
+      imgA.data[idx] = r; imgA.data[idx + 1] = g; imgA.data[idx + 2] = b; imgA.data[idx + 3] = 255;
+
+      const bVal = Math.round(height * 255);
+      imgB.data[idx] = bVal; imgB.data[idx + 1] = bVal; imgB.data[idx + 2] = bVal; imgB.data[idx + 3] = 255;
+
+      // Poros mais foscos (0.88), cristas levemente acetinadas (0.48)
+      const rVal = Math.round(lerp(225, 122, height));
+      imgR.data[idx] = rVal; imgR.data[idx + 1] = rVal; imgR.data[idx + 2] = rVal; imgR.data[idx + 3] = 255;
+    }
+  }
+
+  ctxA.putImageData(imgA, 0, 0);
+  ctxB.putImageData(imgB, 0, 0);
+  ctxR.putImageData(imgR, 0, 0);
+
+  const map = new THREE.CanvasTexture(cAlb);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.encoding = THREE.sRGBEncoding;
+  const bumpMap = new THREE.CanvasTexture(cBump);
+  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+  const roughnessMap = new THREE.CanvasTexture(cRough);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  return { map, bumpMap, roughnessMap };
+}
+
+function makeMucosaTextures(THREE, baseHex, darkHex, highlightHex) {
+  const size = 256;
+  const cA = document.createElement('canvas'); cA.width = cA.height = size;
+  const cB = document.createElement('canvas'); cB.width = cB.height = size;
+  const ctxA = cA.getContext('2d'), imgA = ctxA.createImageData(size, size);
+  const ctxB = cB.getContext('2d'), imgB = ctxB.createImageData(size, size);
+
+  const c1 = new THREE.Color(darkHex);
+  const c2 = new THREE.Color(baseHex);
+  const c3 = new THREE.Color(highlightHex);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      // Textura mucosa suave e orgânica (sem poros geométricos escuros)
+      const f1 = fbmTileable(u, v, 5);
+      const f2 = fbmTileable(u * 1.5 + 0.27, v * 0.65 + 0.51, 10);
+      const striae = 0.5 + 0.5 * Math.sin((u + f1 * 0.12) * Math.PI * 10);
+      const h = Math.min(1, Math.max(0, 0.52 * f1 + 0.30 * f2 + 0.18 * striae));
+      const col = new THREE.Color();
+      if (h < 0.5) col.lerpColors(c1, c2, h * 2);
+      else col.lerpColors(c2, c3, (h - 0.5) * 2);
+
+      const idx = (y * size + x) * 4;
+      imgA.data[idx] = Math.round(col.r * 255);
+      imgA.data[idx + 1] = Math.round(col.g * 255);
+      imgA.data[idx + 2] = Math.round(col.b * 255);
+      imgA.data[idx + 3] = 255;
+
+      const bv = Math.round(h * 255);
+      imgB.data[idx] = bv; imgB.data[idx + 1] = bv; imgB.data[idx + 2] = bv; imgB.data[idx + 3] = 255;
+    }
+  }
+  ctxA.putImageData(imgA, 0, 0);
+  ctxB.putImageData(imgB, 0, 0);
+
+  const map = new THREE.CanvasTexture(cA);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.encoding = THREE.sRGBEncoding;
+  const bumpMap = new THREE.CanvasTexture(cB);
+  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+  return { map, bumpMap };
+}
+
+function makeStudioEnvTexture(THREE) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 256;
+  const ctx = c.getContext('2d');
+  const bg = ctx.createLinearGradient(0, 0, 0, 256);
+  bg.addColorStop(0, '#2a152b');
+  bg.addColorStop(0.55, '#190b1f');
+  bg.addColorStop(1, '#09040d');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Softboxes orgânicos quentes para reflexo úmido
+  const spots = [
+    [390, 62, 130, 'rgba(255,244,210,0.92)'],
+    [130, 74, 85, 'rgba(255,222,205,0.55)'],
+    [256, 200, 120, 'rgba(190,85,130,0.45)'],
+    [470, 145, 70, 'rgba(255,248,215,0.65)']
+  ];
+  for (const [x, y, r, col] of spots) {
+    const g = ctx.createRadialGradient(x, y, 4, x, y, r);
+    g.addColorStop(0, col);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 512, 256);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+function makeBokehTexture(THREE) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
+  g.addColorStop(0, 'rgba(255,245,220,0.95)');
+  g.addColorStop(0.4, 'rgba(255,212,185,0.42)');
+  g.addColorStop(1, 'rgba(255,190,210,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+/* ============================================================================
+   5. SHADER FRESNEL TRANSLÚCIDO (EFEITO SUBSURFACE / BACKLIGHT DE MICROSCÓPIO)
+============================================================================ */
+function makeFresnelMaterial(THREE, colorHex, rimDir, power = 2.6, intensity = 1.0, bias = 0.04) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uRimDir: { value: new THREE.Vector3(...rimDir).normalize() },
+      uPower: { value: power },
+      uIntensity: { value: intensity },
+      uBias: { value: bias }
+    },
+    vertexShader: `
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vNormalView = normalize(normalMatrix * normal);
+        vViewPos = -mvPos.xyz;
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform vec3 uRimDir;
+      uniform float uPower;
+      uniform float uIntensity;
+      uniform float uBias;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        vec3 N = normalize(vNormalView);
+        vec3 V = normalize(vViewPos);
+        vec3 L = normalize((viewMatrix * vec4(uRimDir, 0.0)).xyz);
+        float fresnel = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), uPower);
+        float dirMask = smoothstep(-0.35, 0.88, dot(L, N));
+        float alpha = clamp((fresnel + uBias) * uIntensity * mix(0.24, 1.0, dirMask), 0.0, 1.0);
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  });
+}
+
+/* ============================================================================
+   6. GEOMETRIA PARAMÉTRICA DO ÚTERO EM CORTE FRONTAL + ENDOMÉTRIO MORPHÁVEL
+============================================================================ */
+function uterusOuterRadius(y) {
+  if (y < -1.15) {
+    // Canal vaginal
+    const t = smoothstep(-3.4, -1.15, y);
+    return lerp(0.58, 0.54, t);
+  }
+  if (y < -0.25) {
+    // Colo do útero
+    const t = smoothstep(-1.15, -0.25, y);
+    return lerp(0.54, 0.72, t);
+  }
+  if (y <= 2.55) {
+    // Corpo uterino em formato de pera invertida até o fundo
+    const t = (y + 0.25) / 2.80;
+    const bell = Math.sin(Math.pow(t, 0.68) * Math.PI);
+    const topCap = t > 0.78 ? Math.sqrt(Math.max(0.02, 1 - Math.pow((t - 0.78) / 0.22, 2))) : 1.0;
+    return (0.72 + 1.08 * bell) * (t > 0.78 ? lerp(0.45, 1.0, topCap) : 1.0);
+  }
+  return 0.2;
+}
+
+function buildCutawayCavityGeometry(THREE, ySteps, rSteps, isEndometrium) {
+  const geo = new THREE.BufferGeometry();
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+
+  // Para cada anel vertical, criamos superfície externa + superfície interna formando parede sólida em corte!
+  // Ângulo theta vai de -0.18 rad (borda direita aberta) passando por trás (PI/2 .. PI .. 3PI/2) até PI + 0.18 rad
+  const thetaStart = -0.15;
+  const thetaEnd = Math.PI + 0.15;
+
+  const ringCols = rSteps + 1;
+  // Layout de vértices:
+  // bloco 0: parede externa [(ySteps+1) * ringCols]
+  // bloco 1: parede interna [(ySteps+1) * ringCols]
+  const stride = (ySteps + 1) * ringCols;
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (let iy = 0; iy <= ySteps; iy++) {
+      const fy = iy / ySteps;
+      const y = lerp(isEndometrium ? -1.05 : -3.35, isEndometrium ? 2.30 : 2.55, fy);
+      for (let ir = 0; ir <= rSteps; ir++) {
+        const fr = ir / rSteps;
+        const th = lerp(thetaStart, thetaEnd, fr);
+        positions.push(0, y, 0);
+        uvs.push(fr * 2.0, fy * 2.2);
+      }
+    }
+  }
+
+  // Triângulos externos (pass 0) e internos (pass 1)
+  for (let iy = 0; iy < ySteps; iy++) {
+    for (let ir = 0; ir < rSteps; ir++) {
+      const a0 = iy * ringCols + ir;
+      const b0 = a0 + 1;
+      const c0 = a0 + ringCols;
+      const d0 = c0 + 1;
+      indices.push(a0, c0, b0, b0, c0, d0);
+
+      const a1 = stride + a0, b1 = stride + b0, c1 = stride + c0, d1 = stride + d0;
+      indices.push(a1, b1, c1, b1, d1, c1);
+    }
+  }
+
+  // Fechar as bordas verticais do corte (ir = 0 e ir = rSteps) e bordas inferior/superior
+  for (let iy = 0; iy < ySteps; iy++) {
+    const oL0 = iy * ringCols;
+    const oL1 = (iy + 1) * ringCols;
+    const iL0 = stride + oL0;
+    const iL1 = stride + oL1;
+    indices.push(oL0, iL0, oL1, iL0, iL1, oL1);
+
+    const oR0 = iy * ringCols + rSteps;
+    const oR1 = (iy + 1) * ringCols + rSteps;
+    const iR0 = stride + oR0;
+    const iR1 = stride + oR1;
+    indices.push(oR0, oR1, iR0, iR0, oR1, iR1);
+  }
+  for (let ir = 0; ir < rSteps; ir++) {
+    // Base
+    const o0 = ir, o1 = ir + 1, i0 = stride + ir, i1 = stride + ir + 1;
+    indices.push(o0, o1, i0, i0, o1, i1);
+    // Topo
+    const topOff = ySteps * ringCols;
+    const to0 = topOff + ir, to1 = topOff + ir + 1, ti0 = stride + to0, ti1 = stride + to1;
+    indices.push(to0, ti0, to1, ti0, ti1, to1);
+  }
+
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.userData = { ySteps, rSteps, stride, thetaStart, thetaEnd, isEndometrium };
+  return geo;
+}
+
+function updateCutawayCavity(geo, endoThicknessNorm) {
+  const { ySteps, rSteps, stride, thetaStart, thetaEnd, isEndometrium } = geo.userData;
+  const pos = geo.attributes.position;
+  const ringCols = rSteps + 1;
+
+  for (let iy = 0; iy <= ySteps; iy++) {
+    const fy = iy / ySteps;
+    const y = lerp(isEndometrium ? -1.05 : -3.35, isEndometrium ? 2.30 : 2.55, fy);
+    const outerR = uterusOuterRadius(y);
+
+    // Miométrio tem parede muscular grossa; endométrio reveste a cavidade interna e engrossa para dentro
+    let rExt, rInt;
+    if (!isEndometrium) {
+      rExt = outerR;
+      const wall = y < -1.15 ? 0.16 : 0.34;
+      rInt = Math.max(0.18, outerR - wall);
+    } else {
+      const baseOuter = outerR - 0.31;
+      const endoInward = lerp(0.05, 0.74, endoThicknessNorm) * (y < -0.25 ? 0.32 : 1.0);
+      // Topo do fundo uterino afunila suavemente
+      const capFade = fy > 0.88 ? lerp(1.0, 0.38, (fy - 0.88) / 0.12) : 1.0;
+      rExt = Math.max(0.16, baseOuter);
+      rInt = Math.max(0.07, baseOuter - endoInward * capFade);
+    }
+
+    for (let ir = 0; ir <= rSteps; ir++) {
+      const fr = ir / rSteps;
+      const th = lerp(thetaStart, thetaEnd, fr);
+      const cx = Math.cos(th);
+      const sz = -Math.sin(th); // atrás é -Z, abertura para +Z
+
+      const idx0 = iy * ringCols + ir;
+      const idx1 = stride + idx0;
+
+      // Esculpir leve achatamento antero-posterior (útero é levemente achatado em Z)
+      const zScale = 0.72;
+      pos.setXYZ(idx0, cx * rExt, y, sz * rExt * zScale);
+      pos.setXYZ(idx1, cx * rInt, y, sz * rInt * zScale);
+    }
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+}
+
+/* ============================================================================
+   7. MOTOR PRINCIPAL 3D (INICIALIZADO APÓS CARREGAR THREE.JS)
+============================================================================ */
+function bootSimulation(THREE) {
+  const canvas = document.getElementById('stage3d');
+  const labelsLayer = document.getElementById('labelsLayer');
+  const chartCanvas = document.getElementById('hormoneChart');
+  const chartCtx = chartCanvas.getContext('2d');
+
+  // Renderer
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  } catch (e) {
+    showFail('Seu navegador ou dispositivo não suporta aceleração WebGL para renderizar a simulação 3D.');
+    return;
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.18;
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x110718, 0.022);
+
+  // Environment reflection map para brilho úmido realista
+  const studioTex = makeStudioEnvTexture(THREE);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromEquirectangular(studioTex).texture;
+  studioTex.dispose();
+  pmrem.dispose();
+
+  const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 120);
+  camera.position.set(0.0, 1.2, 13.5);
+
+  // Iluminação 3-pontos + dramatic cream backlight rim
+  const hemiLight = new THREE.HemisphereLight(0xffdfea, 0x200c1e, 0.72);
+  scene.add(hemiLight);
+
+  const keyLight = new THREE.DirectionalLight(0xfff0dc, 1.65);
+  keyLight.position.set(-4.5, 6.2, 6.8);
+  scene.add(keyLight);
+
+  const rimLight = new THREE.DirectionalLight(0xffe7b2, 2.35);
+  rimLight.position.set(7.5, 3.8, -5.2);
+  scene.add(rimLight);
+
+  const fillLight = new THREE.PointLight(0x9a4072, 1.45, 28);
+  fillLight.position.set(-6.0, -3.5, 5.5);
+  scene.add(fillLight);
+
+  // Bokeh atmosférico em 3D
+  const bokehCount = 130;
+  const bokehPos = new Float32Array(bokehCount * 3);
+  const bokehCol = new Float32Array(bokehCount * 3);
+  for (let i = 0; i < bokehCount; i++) {
+    bokehPos[i * 3] = (Math.random() - 0.5) * 26;
+    bokehPos[i * 3 + 1] = (Math.random() - 0.5) * 16;
+    bokehPos[i * 3 + 2] = -10 + Math.random() * 14;
+    const c = new THREE.Color().setHSL(0.92 + Math.random() * 0.15, 0.45, 0.72);
+    bokehCol[i * 3] = c.r; bokehCol[i * 3 + 1] = c.g; bokehCol[i * 3 + 2] = c.b;
+  }
+  const bokehGeo = new THREE.BufferGeometry();
+  bokehGeo.setAttribute('position', new THREE.BufferAttribute(bokehPos, 3));
+  bokehGeo.setAttribute('color', new THREE.BufferAttribute(bokehCol, 3));
+  const bokehMat = new THREE.PointsMaterial({
+    size: 0.42,
+    map: makeBokehTexture(THREE),
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  });
+  const bokehPoints = new THREE.Points(bokehGeo, bokehMat);
+  scene.add(bokehPoints);
+
+  // Texturas compartilhadas
+  const oocyteTex = makeOocyteTextures(THREE);
+  const mucosaPink = makeMucosaTextures(THREE, '#b9788b', '#6d394b', '#dca3b3');
+  const mucosaEndo = makeMucosaTextures(THREE, '#c8123b', '#5e0318', '#ff476e');
+  const mucosaOvary = makeMucosaTextures(THREE, '#b9778b', '#5d3245', '#e4b3c0');
+  const luteumTex = makeMucosaTextures(THREE, '#e8ae35', '#87570d', '#ffe38e');
+
+  /* ==========================================================================
+     8. GRUPO MACRO: EIXO HIPÓFISE -> OVÁRIO -> TUBA -> ÚTERO / ENDOMÉTRIO
+  ========================================================================== */
+  const macroGroup = new THREE.Group();
+  scene.add(macroGroup);
+
+  // --- 8A. Hipófise e Contorno Craniano/Hipotálamo ---
+  const pituitaryGroup = new THREE.Group();
+  pituitaryGroup.position.set(-1.15, 4.32, 0);
+  macroGroup.add(pituitaryGroup);
+
+  // Silhueta translúcida sutil do cérebro / hipotálamo (somente o essencial)
+  const brainShellMat = new THREE.MeshPhysicalMaterial({
+    color: 0x624778, roughness: 0.35, transparent: true, opacity: 0.16,
+    clearcoat: 0.8, depthWrite: false
+  });
+  const brainContour = new THREE.Mesh(new THREE.SphereGeometry(1.22, 32, 24), brainShellMat);
+  brainContour.scale.set(1.25, 0.82, 0.72);
+  brainContour.position.set(0, 0.62, -0.2);
+  pituitaryGroup.add(brainContour);
+  const brainRim = new THREE.Mesh(
+    new THREE.SphereGeometry(1.25, 32, 24),
+    makeFresnelMaterial(THREE, 0xc3a8ff, [0.4, 0.8, 0.6], 2.2, 0.65, 0.02)
+  );
+  brainRim.scale.set(1.25, 0.82, 0.72);
+  brainRim.position.copy(brainContour.position);
+  pituitaryGroup.add(brainRim);
+
+  // Haste hipofisária + 2 lobos da hipófise
+  const pitMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf4b678, emissive: 0xffa644, emissiveIntensity: 0.25,
+    roughness: 0.32, clearcoat: 0.9, sheen: 0.7, sheenColor: new THREE.Color(0xffe0b2)
+  });
+  const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.40, 16), pitMat);
+  stalk.position.set(0, 0.20, 0);
+  pituitaryGroup.add(stalk);
+
+  const lobeA = new THREE.Mesh(new THREE.SphereGeometry(0.24, 24, 18), pitMat);
+  lobeA.scale.set(1.05, 1.15, 0.9);
+  lobeA.position.set(-0.11, -0.02, 0.05);
+  pituitaryGroup.add(lobeA);
+
+  const lobeB = new THREE.Mesh(new THREE.SphereGeometry(0.19, 24, 18), pitMat);
+  lobeB.position.set(0.12, -0.02, 0);
+  pituitaryGroup.add(lobeB);
+
+  const pitAuraMat = makeFresnelMaterial(THREE, 0x4ce5d4, [0, 0.5, 1], 2.0, 0.9, 0.15);
+  const pitAura = new THREE.Mesh(new THREE.SphereGeometry(0.44, 24, 18), pitAuraMat);
+  pitAura.position.set(0, 0, 0.03);
+  pituitaryGroup.add(pitAura);
+
+  // --- 8B. Ovário Esquerdo (Ativo, em Corte 3D) ---
+  const ovaryPos = new THREE.Vector3(-3.35, 0.72, 0);
+  const ovaryGroup = new THREE.Group();
+  ovaryGroup.position.copy(ovaryPos);
+  macroGroup.add(ovaryGroup);
+
+  // Estroma ovariano esculpido (meia concha aberta para +Z)
+  const ovaryGeo = new THREE.SphereGeometry(1.18, 42, 32, Math.PI * 0.85, Math.PI * 1.3, 0, Math.PI);
+  const ovaryMat = new THREE.MeshPhysicalMaterial({
+    map: mucosaOvary.map, bumpMap: mucosaOvary.bumpMap, bumpScale: 0.08,
+    roughness: 0.42, clearcoat: 0.78, clearcoatRoughness: 0.18,
+    sheen: 0.6, sheenColor: new THREE.Color(0xffb5c8), side: THREE.DoubleSide
+  });
+  const ovaryShell = new THREE.Mesh(ovaryGeo, ovaryMat);
+  ovaryShell.scale.set(1.22, 0.86, 0.85);
+  ovaryShell.rotation.y = 0.18;
+  ovaryGroup.add(ovaryShell);
+
+  // Leito interno do corte ovariano
+  const ovaryBed = new THREE.Mesh(
+    new THREE.CircleGeometry(1.06, 36),
+    new THREE.MeshPhysicalMaterial({
+      map: mucosaOvary.map, color: 0x914b63, roughness: 0.48, clearcoat: 0.55
+    })
+  );
+  ovaryBed.scale.set(1.20, 0.84, 1);
+  ovaryBed.position.set(0, 0, -0.05);
+  ovaryGroup.add(ovaryBed);
+
+  const ovaryRim = new THREE.Mesh(
+    new THREE.SphereGeometry(1.21, 32, 24),
+    makeFresnelMaterial(THREE, 0xffd2de, [0.8, 0.5, 0.4], 2.5, 0.48, 0.0)
+  );
+  ovaryRim.scale.set(1.22, 0.86, 0.85);
+  ovaryGroup.add(ovaryRim);
+
+  // Folículos primordiais estáticos (para contexto anatômico)
+  const tinyFollMat = new THREE.MeshPhysicalMaterial({ color: 0xffe0b2, roughness: 0.3, clearcoat: 0.9, transparent: true, opacity: 0.75 });
+  for (const [fx, fy] of [[-0.78, -0.35], [-0.42, -0.58], [-0.88, 0.18]]) {
+    const tf = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 12), tinyFollMat);
+    tf.position.set(fx, fy, 0.06);
+    ovaryGroup.add(tf);
+  }
+
+  // Folículo Dominante Dinâmico (camada granulosa + antro translúcido + ovócito interno)
+  const follicleGroup = new THREE.Group();
+  follicleGroup.position.set(0.28, 0.18, 0.12);
+  ovaryGroup.add(follicleGroup);
+
+  const follOuterMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffa8c2, roughness: 0.28, clearcoat: 0.9, transparent: true, opacity: 0.65
+  });
+  const follOuter = new THREE.Mesh(new THREE.SphereGeometry(0.46, 28, 22), follOuterMat);
+  follicleGroup.add(follOuter);
+
+  const follAntrumMat = new THREE.MeshPhysicalMaterial({
+    color: 0x8ef2ea, emissive: 0x3ec4ba, emissiveIntensity: 0.25,
+    roughness: 0.15, clearcoat: 1.0, transparent: true, opacity: 0.46
+  });
+  const follAntrum = new THREE.Mesh(new THREE.SphereGeometry(0.36, 24, 18), follAntrumMat);
+  follicleGroup.add(follAntrum);
+
+  // Corpo Lúteo & Corpo Albicante (no mesmo local após ovulação)
+  const luteumGroup = new THREE.Group();
+  luteumGroup.position.set(0.26, 0.14, 0.15);
+  ovaryGroup.add(luteumGroup);
+
+  const luteumGeo = new THREE.SphereGeometry(0.45, 36, 28);
+  const lPos = luteumGeo.attributes.position;
+  for (let i = 0; i < lPos.count; i++) {
+    const vx = lPos.getX(i), vy = lPos.getY(i), vz = lPos.getZ(i);
+    const fold = 1 + 0.16 * Math.sin(vx * 11) * Math.cos(vy * 11) + 0.08 * Math.sin(vz * 14);
+    lPos.setXYZ(i, vx * fold, vy * fold, vz * fold);
+  }
+  luteumGeo.computeVertexNormals();
+  const luteumMat = new THREE.MeshPhysicalMaterial({
+    map: luteumTex.map, bumpMap: luteumTex.bumpMap, bumpScale: 0.12,
+    color: 0xf6c44f, emissive: 0xd98f18, emissiveIntensity: 0.28,
+    roughness: 0.38, clearcoat: 0.72, transparent: true, opacity: 1.0
+  });
+  const luteumMesh = new THREE.Mesh(luteumGeo, luteumMat);
+  luteumGroup.add(luteumMesh);
+
+  const albicansMat = new THREE.MeshPhysicalMaterial({
+    bumpMap: luteumTex.bumpMap, bumpScale: 0.08,
+    color: 0xe6e3ec, emissive: 0x000000, emissiveIntensity: 0.0,
+    roughness: 0.75, clearcoat: 0.18, transparent: true, opacity: 0.0
+  });
+  const albicansMesh = new THREE.Mesh(luteumGeo, albicansMat);
+  albicansMesh.visible = false;
+  luteumGroup.add(albicansMesh);
+
+  // --- 8C. Ovócito Secundário na Trajetória Ovário -> Tuba -> Útero ---
+  const macroOocyteGroup = new THREE.Group();
+  macroGroup.add(macroOocyteGroup);
+
+  const macroOocyteMat = new THREE.MeshPhysicalMaterial({
+    map: oocyteTex.map, bumpMap: oocyteTex.bumpMap, bumpScale: 0.08,
+    color: 0xe9bcc3, emissive: 0xffc688, emissiveIntensity: 0.28,
+    roughness: 0.42, clearcoat: 0.85
+  });
+  const macroOocyteMesh = new THREE.Mesh(new THREE.SphereGeometry(0.19, 28, 22), macroOocyteMat);
+  macroOocyteGroup.add(macroOocyteMesh);
+  const macroOocyteGlow = new THREE.Mesh(
+    new THREE.SphereGeometry(0.25, 24, 18),
+    makeFresnelMaterial(THREE, 0xffe89e, [1, 0.6, 0.4], 2.0, 0.95, 0.12)
+  );
+  macroOocyteGroup.add(macroOocyteGlow);
+
+  // Partículas de ruptura na ovulação
+  const burstCount = 26;
+  const burstDummy = new THREE.Object3D();
+  const burstMesh = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.045, 10, 8),
+    new THREE.MeshBasicMaterial({ color: 0x9ef7ea, transparent: true, opacity: 0.75 }),
+    burstCount
+  );
+  burstMesh.frustumCulled = false;
+  ovaryGroup.add(burstMesh);
+  const burstDirs = Array.from({ length: burstCount }, () => {
+    const a = Math.random() * Math.PI * 2;
+    const b = (Math.random() - 0.3) * 1.4;
+    return new THREE.Vector3(Math.cos(a) * 0.7 + 0.35, Math.sin(a) * 0.7 + 0.45, b);
+  });
+
+  // --- 8D. Tuba Uterina Esquerda com Fímbrias Animadas ---
+  const tubeCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-2.90, 1.44, 0.12), // Infundíbulo sobre o ovário
+    new THREE.Vector3(-2.60, 2.38, 0.10), // Ampola superior
+    new THREE.Vector3(-1.60, 2.66, 0.04), // Arco tubário
+    new THREE.Vector3(-0.30, 2.15, 0.02), // Istmo
+    new THREE.Vector3(0.40, 1.86, 0.0)    // Entrada no útero
+  ]);
+  const tubeMat = new THREE.MeshPhysicalMaterial({
+    map: mucosaPink.map, bumpMap: mucosaPink.bumpMap, bumpScale: 0.03,
+    color: 0xec9bb0, roughness: 0.34, clearcoat: 0.78,
+    transparent: true, opacity: 0.56, side: THREE.DoubleSide, depthWrite: false
+  });
+  const tubeMesh = new THREE.Mesh(new THREE.TubeGeometry(tubeCurve, 64, 0.24, 20, false), tubeMat);
+  macroGroup.add(tubeMesh);
+
+  const tubeRim = new THREE.Mesh(
+    new THREE.TubeGeometry(tubeCurve, 64, 0.255, 20, false),
+    makeFresnelMaterial(THREE, 0xffd0dc, [0.5, 0.8, 0.5], 2.5, 0.55, 0.02)
+  );
+  macroGroup.add(tubeRim);
+
+  // Fímbrias animadas na abertura da tuba sobre o ovário
+  const fimbriaGroup = new THREE.Group();
+  fimbriaGroup.position.set(-2.92, 1.42, 0.12);
+  fimbriaGroup.rotation.z = 0.42;
+  macroGroup.add(fimbriaGroup);
+  const fimbriaTips = [];
+  const fimbMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf29cb2, roughness: 0.35, clearcoat: 0.75, transparent: true, opacity: 0.86
+  });
+  for (let i = 0; i < 10; i++) {
+    const ang = (i / 10) * Math.PI * 2;
+    const fCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(Math.cos(ang) * 0.22, 0, Math.sin(ang) * 0.22),
+      new THREE.Vector3(Math.cos(ang) * 0.32, -0.26, Math.sin(ang) * 0.32),
+      new THREE.Vector3(Math.cos(ang) * 0.26, -0.52, Math.sin(ang) * 0.26)
+    ]);
+    const tip = new THREE.Mesh(new THREE.TubeGeometry(fCurve, 12, 0.042, 8, false), fimbMat);
+    fimbriaGroup.add(tip);
+    fimbriaTips.push({ mesh: tip, baseAng: ang });
+  }
+
+  // --- 8E. Tuba & Ovário Direito Fantasmagórico (equilíbrio anatômico bilateral) ---
+  const ghostMat = new THREE.MeshPhysicalMaterial({
+    color: 0xc27792, roughness: 0.4, transparent: true, opacity: 0.16, depthWrite: false
+  });
+  const rightTubeCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(2.45, 1.85, 0.0),
+    new THREE.Vector3(3.30, 2.15, 0.02),
+    new THREE.Vector3(4.55, 2.62, 0.04),
+    new THREE.Vector3(5.35, 2.15, 0.10),
+    new THREE.Vector3(5.55, 1.38, 0.12)
+  ]);
+  macroGroup.add(new THREE.Mesh(new THREE.TubeGeometry(rightTubeCurve, 40, 0.22, 14, false), ghostMat));
+  const rightOvary = new THREE.Mesh(new THREE.SphereGeometry(0.92, 20, 16), ghostMat);
+  rightOvary.scale.set(1.18, 0.82, 0.78);
+  rightOvary.position.set(5.70, 0.72, 0);
+  macroGroup.add(rightOvary);
+
+  // --- 8F. Útero em Corte Frontal, Endométrio Dinâmico, Vasos Sanguíneos e Vagina ---
+  const uterusGroup = new THREE.Group();
+  uterusGroup.position.set(1.30, 0.0, 0.0);
+  macroGroup.add(uterusGroup);
+
+  const myoGeo = buildCutawayCavityGeometry(THREE, 36, 26, false);
+  updateCutawayCavity(myoGeo, 0.5);
+  const myoMat = new THREE.MeshPhysicalMaterial({
+    map: mucosaPink.map, bumpMap: mucosaPink.bumpMap, bumpScale: 0.035,
+    color: 0xb67b8e, emissive: 0x1a0810, emissiveIntensity: 0.08,
+    roughness: 0.50, clearcoat: 0.45, clearcoatRoughness: 0.28,
+    sheen: 0.55, sheenColor: new THREE.Color(0xebc0cc)
+  });
+  const myoMesh = new THREE.Mesh(myoGeo, myoMat);
+  uterusGroup.add(myoMesh);
+
+  const endoGeo = buildCutawayCavityGeometry(THREE, 28, 22, true);
+  updateCutawayCavity(endoGeo, 0.5);
+  const endoMat = new THREE.MeshPhysicalMaterial({
+    map: mucosaEndo.map, bumpMap: mucosaEndo.bumpMap, bumpScale: 0.045,
+    color: 0xd4193f, emissive: 0x7c061d, emissiveIntensity: 0.42,
+    roughness: 0.34, clearcoat: 0.80, sheen: 0.78, sheenColor: new THREE.Color(0xff5e84)
+  });
+  const endoMesh = new THREE.Mesh(endoGeo, endoMat);
+  uterusGroup.add(endoMesh);
+
+  // Rede vascular endometrial em 3D (troncos, artérias espiraladas e capilares com crescimento progressivo)
+  const vesselsGroup = new THREE.Group();
+  uterusGroup.add(vesselsGroup);
+  const vesselMat = new THREE.MeshPhysicalMaterial({
+    color: 0xff1e3c, emissive: 0xd90024, emissiveIntensity: 0.75,
+    roughness: 0.24, clearcoat: 0.95, transparent: true, opacity: 0.96
+  });
+  const vesselItems = [];
+  function addVesselTube(pts, radius, tubularSegs, radialSegs, delay) {
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const geo = new THREE.TubeGeometry(curve, tubularSegs, radius, radialSegs, false);
+    const totalIdx = geo.index ? geo.index.count : 0;
+    const mesh = new THREE.Mesh(geo, vesselMat);
+    vesselsGroup.add(mesh);
+    vesselItems.push({ mesh, geo, totalIdx, ringIdx: radialSegs * 6, delay });
+  }
+
+  for (const side of [-1, 1]) {
+    // 1. Tronco arterial principal na base do endométrio (borda do corte)
+    const trunkPts = [];
+    for (let s = 0; s <= 12; s++) {
+      const fs = s / 12;
+      const y = lerp(-0.35, 2.08, fs);
+      const rBase = uterusOuterRadius(y) - 0.33;
+      const th = side > 0 ? 0.02 : Math.PI - 0.02;
+      trunkPts.push(new THREE.Vector3(Math.cos(th) * rBase, y, 0.04));
+    }
+    addVesselTube(trunkPts, 0.036, 30, 7, 0.0);
+
+    // 2. Artérias espiraladas (8 por lado) serpenteando da base para dentro do endométrio
+    for (let k = 0; k < 8; k++) {
+      const yBase = lerp(-0.12, 2.02, k / 7);
+      const rOut = uterusOuterRadius(yBase) - 0.33;
+      const pts = [];
+      const loops = 3.2 + (k % 3) * 0.6;
+      const maxInward = yBase > 1.75 ? 0.36 : 0.62;
+      for (let s = 0; s <= 18; s++) {
+        const fs = s / 18;
+        const th = side > 0 ? lerp(0.02, 0.42, fs) : lerp(Math.PI - 0.02, Math.PI - 0.42, fs);
+        const rad = rOut - fs * maxInward;
+        const coilY = yBase + Math.sin(fs * Math.PI * loops + k * 0.9) * 0.075;
+        // Mantém os vasos levemente à frente do corte/superfície mucosa para visibilidade nítida
+        const zFront = lerp(0.04, -Math.sin(th) * rad * 0.72 + 0.05, fs);
+        pts.push(new THREE.Vector3(Math.cos(th) * rad, coilY, zFront));
+      }
+      addVesselTube(pts, 0.027, 32, 7, 0.14 + (k % 4) * 0.07);
+
+      // 3. Ramos capilares secundários brotando das pontas das artérias espiraladas
+      for (const dirSign of [-1, 1]) {
+        const pMid = pts[11];
+        const pTip = pts[17];
+        const bPts = [
+          pMid.clone(),
+          pMid.clone().lerp(pTip, 0.55).add(new THREE.Vector3(-side * 0.06, dirSign * 0.09, 0.03)),
+          pTip.clone().add(new THREE.Vector3(-side * 0.11, dirSign * 0.14, 0.03))
+        ];
+        addVesselTube(bPts, 0.015, 14, 6, 0.45 + (k % 3) * 0.08);
+      }
+    }
+  }
+
+  // Trajetória contínua da descida pela cavidade uterina até o alojamento no endométrio
+  const implantationCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.90, 1.86, 0.04), // Abertura da tuba uterina
+    new THREE.Vector3(-0.35, 1.70, 0.14), // Travessia pela cavidade uterina
+    new THREE.Vector3(0.22, 1.54, 0.12),  // Aproximação da parede endometrial
+    new THREE.Vector3(0.58, 1.44, 0.04),  // Contato suave com o endométrio
+    new THREE.Vector3(0.86, 1.38, -0.06)  // Alojamento profundo (nidação)
+  ]);
+
+  // Leito decidual (ninho endometrial macio que envolve o embrião na nidação)
+  const deciduaGroup = new THREE.Group();
+  deciduaGroup.position.set(0.88, 1.38, -0.06);
+  uterusGroup.add(deciduaGroup);
+
+  const deciduaGeo = new THREE.SphereGeometry(0.36, 28, 22);
+  const dPos = deciduaGeo.attributes.position;
+  for (let i = 0; i < dPos.count; i++) {
+    const vx = dPos.getX(i), vy = dPos.getY(i), vz = dPos.getZ(i);
+    const wave = 1 + 0.10 * Math.sin(vx * 14 + vy * 12) * Math.cos(vz * 12);
+    dPos.setXYZ(i, vx * wave * 1.15, vy * wave * 0.95, vz * wave * 0.80);
+  }
+  deciduaGeo.computeVertexNormals();
+  const deciduaMat = new THREE.MeshPhysicalMaterial({
+    map: mucosaEndo.map, bumpMap: mucosaEndo.bumpMap, bumpScale: 0.06,
+    color: 0xe62952, emissive: 0x7d0a24, emissiveIntensity: 0.48,
+    roughness: 0.32, clearcoat: 0.85, sheen: 0.85, sheenColor: new THREE.Color(0xff84a2),
+    transparent: true, opacity: 0.88
+  });
+  const deciduaNest = new THREE.Mesh(deciduaGeo, deciduaMat);
+  deciduaGroup.add(deciduaNest);
+
+  // Nidação: Embrião (Blastocisto) + Placenta Inicial Orgânica (Cenário A, etapas 5A-7A)
+  const nidationGroup = new THREE.Group();
+  nidationGroup.position.set(0.86, 1.38, -0.06);
+  uterusGroup.add(nidationGroup);
+
+  const blastCluster = new THREE.Group();
+  nidationGroup.add(blastCluster);
+
+  // Massa celular interna (embrioblasto) pêssego-dourado quente
+  const blastMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffd7c2, emissive: 0xff8c66, emissiveIntensity: 0.42,
+    roughness: 0.24, clearcoat: 0.95, sheen: 0.8, sheenColor: new THREE.Color(0xfff0e5)
+  });
+  const blastOffsets = [
+    [0,0,0],[0.075,0.055,0.03],[-0.075,0.045,0.02],[0.035,-0.075,0.04],
+    [-0.045,-0.065,-0.03],[0.065,0.015,-0.06],[-0.055,0.055,-0.05],[0,0.085,0],
+    [0.02,0.03,0.08],[-0.03,-0.02,0.075]
+  ];
+  for (const [bx, by, bz] of blastOffsets) {
+    const cell = new THREE.Mesh(new THREE.SphereGeometry(0.078, 16, 14), blastMat);
+    cell.position.set(bx, by, bz);
+    blastCluster.add(cell);
+  }
+
+  // Trofoblasto e cavidade amniótica translúcida perolada com aura Fresnel
+  const amnioBubble = new THREE.Mesh(
+    new THREE.SphereGeometry(0.24, 28, 22),
+    new THREE.MeshPhysicalMaterial({
+      color: 0xffe4d6, emissive: 0xffb399, emissiveIntensity: 0.25,
+      roughness: 0.16, clearcoat: 1.0, sheen: 0.9, sheenColor: new THREE.Color(0xfff6f0),
+      transparent: true, opacity: 0.46, depthWrite: false
+    })
+  );
+  nidationGroup.add(amnioBubble);
+
+  const embryoRim = new THREE.Mesh(
+    new THREE.SphereGeometry(0.255, 28, 22),
+    makeFresnelMaterial(THREE, 0xfff0c6, [0.5, 0.8, 0.8], 2.0, 1.15, 0.08)
+  );
+  nidationGroup.add(embryoRim);
+
+  // Placenta Inicial: Disco vascular orgânico + árvore ramificada de vilosidades coriônicas
+  const placentaGroup = new THREE.Group();
+  placentaGroup.position.set(0.96, 1.38, -0.07);
+  uterusGroup.add(placentaGroup);
+
+  const placentaDiscGeo = new THREE.SphereGeometry(0.32, 32, 24);
+  const pdPos = placentaDiscGeo.attributes.position;
+  for (let i = 0; i < pdPos.count; i++) {
+    const vx = pdPos.getX(i), vy = pdPos.getY(i), vz = pdPos.getZ(i);
+    const lobule = 1 + 0.14 * Math.sin(vy * 16 + vz * 14) * Math.cos(vx * 12);
+    pdPos.setXYZ(i, vx * 0.65 * lobule, vy * 1.25 * lobule, vz * 0.78 * lobule);
+  }
+  placentaDiscGeo.computeVertexNormals();
+  const placentaDiscMat = new THREE.MeshPhysicalMaterial({
+    map: mucosaEndo.map, bumpMap: mucosaEndo.bumpMap, bumpScale: 0.07,
+    color: 0xf25278, emissive: 0xb8244b, emissiveIntensity: 0.55,
+    roughness: 0.30, clearcoat: 0.88, sheen: 0.85, sheenColor: new THREE.Color(0x88f5ce)
+  });
+  const placentaDisc = new THREE.Mesh(placentaDiscGeo, placentaDiscMat);
+  placentaDisc.position.set(0.14, 0, -0.02);
+  placentaGroup.add(placentaDisc);
+
+  // Halo sutil verde-dourado indicando produção hormonal de hCG pela placenta inicial
+  const placentaHcgAura = new THREE.Mesh(
+    new THREE.SphereGeometry(0.42, 24, 18),
+    makeFresnelMaterial(THREE, 0x6ee7b7, [0, 0.4, 1], 1.8, 0.95, 0.06)
+  );
+  placentaHcgAura.scale.set(0.85, 1.2, 0.85);
+  placentaHcgAura.position.set(0.14, 0, -0.02);
+  placentaGroup.add(placentaHcgAura);
+
+  // Vilosidades coriônicas ramificadas entrando suavemente nos vasos do endométrio
+  const villusBaseMat = new THREE.MeshPhysicalMaterial({
+    color: 0xff6e8c, emissive: 0xc92a54, emissiveIntensity: 0.55,
+    roughness: 0.26, clearcoat: 0.88
+  });
+  const villusTipMat = new THREE.MeshPhysicalMaterial({
+    color: 0x7df0c4, emissive: 0x2ca87e, emissiveIntensity: 0.65,
+    roughness: 0.26, clearcoat: 0.9
+  });
+  const placentaVilliItems = [];
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 11) * Math.PI * 1.28 - 0.64;
+    const p0 = new THREE.Vector3(0.10, Math.sin(a) * 0.14, -0.02);
+    const p1 = new THREE.Vector3(0.26 + Math.cos(a) * 0.12, Math.sin(a) * 0.32, -0.04 + Math.sin(i) * 0.04);
+    const p2 = new THREE.Vector3(0.42 + Math.cos(a) * 0.14, Math.sin(a) * 0.46, -0.06);
+    const pCurve = new THREE.CatmullRomCurve3([p0, p1, p2]);
+    const pGeo = new THREE.TubeGeometry(pCurve, 16, 0.022, 6, false);
+    const pMesh = new THREE.Mesh(pGeo, villusBaseMat);
+    placentaGroup.add(pMesh);
+    placentaVilliItems.push({ geo: pGeo, totalIdx: pGeo.index.count, ringIdx: 36, delay: (i % 4) * 0.08 });
+
+    // 2 sub-ramificações em cada vilosidade (contato vascular com o endométrio)
+    for (const branchSign of [-1, 1]) {
+      const bCurve = new THREE.CatmullRomCurve3([
+        p1.clone(),
+        p1.clone().lerp(p2, 0.6).add(new THREE.Vector3(0.05, branchSign * 0.08, 0.03)),
+        p2.clone().add(new THREE.Vector3(0.08, branchSign * 0.13, 0.02))
+      ]);
+      const bGeo = new THREE.TubeGeometry(bCurve, 10, 0.013, 5, false);
+      const bMesh = new THREE.Mesh(bGeo, villusTipMat);
+      placentaGroup.add(bMesh);
+      placentaVilliItems.push({ geo: bGeo, totalIdx: bGeo.index.count, ringIdx: 30, delay: 0.32 + (i % 3) * 0.08 });
+    }
+  }
+
+  // Partículas orgânicas de Menstruação (gotas de sangue e fragmentos suaves de endométrio)
+  const shedCount = 175;
+  const shedGeo = new THREE.SphereGeometry(0.052, 10, 8);
+  const shedMat = new THREE.MeshPhysicalMaterial({
+    color: 0xa81330, emissive: 0x4a0411, emissiveIntensity: 0.38,
+    roughness: 0.22, clearcoat: 0.95, transparent: true, opacity: 0.92
+  });
+  const shedMesh = new THREE.InstancedMesh(shedGeo, shedMat, shedCount);
+  shedMesh.frustumCulled = false;
+  uterusGroup.add(shedMesh);
+  const shedSeeds = Array.from({ length: shedCount }, (_, i) => ({
+    phase: (i / shedCount) + Math.random() * 0.08,
+    xOff: (Math.random() - 0.5) * 0.82,
+    zOff: (Math.random() - 0.5) * 0.30,
+    rotSpeed: 0.8 + Math.random() * 2.0,
+    sx: (0.65 + Math.random() * 0.75) * (i % 3 === 0 ? 1.45 : 0.9),
+    sy: (0.65 + Math.random() * 0.75) * (i % 3 === 0 ? 0.55 : 1.15),
+    sz: 0.65 + Math.random() * 0.65
+  }));
+
+  // --- 8G. Canais Hormonais Translúcidos e Vesículas em Fluxo ---
+  function createHormoneStream(points, colorHex, particleCount = 34) {
+    const curve = new THREE.CatmullRomCurve3(points);
+    const tube = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 44, 0.045, 10, false),
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.18, depthWrite: false })
+    );
+    macroGroup.add(tube);
+
+    const inst = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.085, 12, 10),
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 }),
+      particleCount
+    );
+    inst.frustumCulled = false;
+    macroGroup.add(inst);
+    return { curve, tube, inst, particleCount };
+  }
+
+  // Hipófise -> Ovário: FSH (ciano) e LH (dourado)
+  const streamFSH = createHormoneStream([
+    new THREE.Vector3(-1.25, 4.15, 0.15),
+    new THREE.Vector3(-2.35, 3.25, 0.35),
+    new THREE.Vector3(-3.15, 2.15, 0.35),
+    new THREE.Vector3(-3.35, 1.12, 0.25)
+  ], 0x4ce5d4, 34);
+
+  const streamLH = createHormoneStream([
+    new THREE.Vector3(-1.05, 4.15, 0.25),
+    new THREE.Vector3(-2.05, 3.10, 0.45),
+    new THREE.Vector3(-2.90, 2.05, 0.42),
+    new THREE.Vector3(-3.18, 1.02, 0.28)
+  ], 0xffc947, 34);
+
+  // Ovário -> Útero: Estrógenos (rosa-magenta) e Progesterona (violeta)
+  const streamEst = createHormoneStream([
+    new THREE.Vector3(-3.05, 0.35, 0.25),
+    new THREE.Vector3(-1.60, -0.35, 0.42),
+    new THREE.Vector3(-0.20, -0.20, 0.42),
+    new THREE.Vector3(1.05, 0.72, 0.30)
+  ], 0xff70a6, 34);
+
+  const streamProg = createHormoneStream([
+    new THREE.Vector3(-3.05, 0.22, 0.35),
+    new THREE.Vector3(-1.50, -0.68, 0.52),
+    new THREE.Vector3(-0.05, -0.48, 0.50),
+    new THREE.Vector3(1.12, 0.58, 0.34)
+  ], 0xc084fc, 34);
+
+  // Placenta Inicial -> Ovário: hCG (verde-esmeralda brilhante, Cenário A)
+  const streamHCG = createHormoneStream([
+    new THREE.Vector3(2.38, 1.38, 0.08),
+    new THREE.Vector3(0.85, 0.42, 0.55),
+    new THREE.Vector3(-1.35, -0.05, 0.58),
+    new THREE.Vector3(-3.05, 0.68, 0.32)
+  ], 0x6ee7b7, 36);
+
+  /* ==========================================================================
+     9. GRUPO MICRO CGI: CENA FOTOSREALISTA INSPIRADA NA IMAGEM ANEXA
+  ========================================================================== */
+  const microGroup = new THREE.Group();
+  scene.add(microGroup);
+
+  // --- 9A. Ovócito Secundário Gigante com Relevo Celular + Microvilos Amarelos + Aura ---
+  const heroEggGroup = new THREE.Group();
+  heroEggGroup.position.set(0.35, -2.05, -0.85);
+  microGroup.add(heroEggGroup);
+
+  const eggR = 3.25;
+  const eggGeo = new THREE.SphereGeometry(eggR, 112, 84);
+  const ePos = eggGeo.attributes.position;
+  const eUv = eggGeo.attributes.uv;
+  const eggBaseDirs = [];
+  for (let i = 0; i < ePos.count; i++) {
+    const vx = ePos.getX(i), vy = ePos.getY(i), vz = ePos.getZ(i);
+    const len = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
+    const nx = vx / len, ny = vy / len, nz = vz / len;
+    const u = eUv.getX(i), v = eUv.getY(i);
+    const w = worleyCellular(u, v, 12);
+    const craterDisp = smoothstep(0.08, 0.55, w.d1) * 0.085 - 0.04;
+    const rFinal = eggR + craterDisp;
+    ePos.setXYZ(i, nx * rFinal, ny * rFinal, nz * rFinal);
+    eggBaseDirs.push([nx, ny, nz, rFinal]);
+  }
+  eggGeo.computeVertexNormals();
+
+  const heroEggMat = new THREE.MeshPhysicalMaterial({
+    map: oocyteTex.map,
+    bumpMap: oocyteTex.bumpMap,
+    bumpScale: 0.26,
+    roughnessMap: oocyteTex.roughnessMap,
+    roughness: 0.92,
+    metalness: 0.0,
+    clearcoat: 0.16,
+    clearcoatRoughness: 0.42,
+    sheen: 0.55,
+    sheenColor: new THREE.Color(0xdcb4b0),
+    sheenRoughness: 0.60
+  });
+  const heroEggMesh = new THREE.Mesh(eggGeo, heroEggMat);
+  heroEggGroup.add(heroEggMesh);
+
+  // Halo traseiro creme-dourado idêntico ao crescente luminoso da imagem anexa
+  const eggRimMat = makeFresnelMaterial(THREE, 0xfff3c4, [0.95, 0.72, -0.35], 2.35, 1.55, 0.015);
+  const heroEggRim = new THREE.Mesh(new THREE.SphereGeometry(eggR * 1.016, 72, 54), eggRimMat);
+  heroEggGroup.add(heroEggRim);
+
+  // Onda cortical luminosa pós-fecundação (expande na superfície do ovócito)
+  const corticalMat = makeFresnelMaterial(THREE, 0xffe484, [0, 0, 1], 1.5, 0.0, 0.25);
+  const corticalShell = new THREE.Mesh(new THREE.SphereGeometry(eggR * 1.03, 56, 42), corticalMat);
+  heroEggGroup.add(corticalShell);
+
+  // Filamentos amarelos delicados deitando sobre a superfície do óvulo (como na foto!)
+  const villaCount = 420;
+  const villaCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0.06, 0.12, 0.03),
+    new THREE.Vector3(-0.02, 0.27, 0.08),
+    new THREE.Vector3(0.05, 0.42, 0.14)
+  ]);
+  const villaGeo = new THREE.TubeGeometry(villaCurve, 8, 0.0055, 5, false);
+  const villaMat = new THREE.MeshBasicMaterial({
+    color: 0xf0ea84, transparent: true, opacity: 0.85
+  });
+  const villaInst = new THREE.InstancedMesh(villaGeo, villaMat, villaCount);
+  villaInst.frustumCulled = false;
+  heroEggGroup.add(villaInst);
+
+  const villaData = [];
+  const tmpAxisY = new THREE.Vector3(0, 1, 0);
+  const tmpNormal = new THREE.Vector3();
+  const tmpQuat = new THREE.Quaternion();
+  const tmpMat4 = new THREE.Matrix4();
+  const tmpScale = new THREE.Vector3();
+
+  for (let i = 0; i < villaCount; i++) {
+    // Distribuir especialmente pelo hemisfério visível superior/frontal com manchas orgânicas
+    const phi = Math.acos(lerp(0.15, 0.995, Math.random()));
+    const theta = Math.random() * Math.PI * 2;
+    const nx = Math.sin(phi) * Math.cos(theta);
+    const ny = Math.cos(phi);
+    const nz = Math.sin(phi) * Math.sin(theta);
+    const pos = new THREE.Vector3(nx * (eggR + 0.015), ny * (eggR + 0.015), nz * (eggR + 0.015));
+    // Deitar tangencialmente sobre as cristas celulares como na imagem anexa
+    const tangentBias = new THREE.Vector3(Math.cos(theta + 1.25), 0.18, Math.sin(theta + 1.25)).normalize();
+    const dir = new THREE.Vector3(nx, ny, nz).lerp(tangentBias, 0.86).normalize();
+    villaData.push({
+      pos,
+      dir,
+      spin: Math.random() * Math.PI * 2,
+      lenScale: 0.65 + Math.random() * 0.85,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+
+  // --- 9B. Espermatozoide Heroi Translúcido Pêssego-Rosado com Flagelo Estriado ---
+  const heroSpermGroup = new THREE.Group();
+  microGroup.add(heroSpermGroup);
+
+  // Cabeça esculpida amendoada assimétrica + textura sutil
+  const sHeadGeo = new THREE.SphereGeometry(0.42, 48, 36);
+  const shPos = sHeadGeo.attributes.position;
+  for (let i = 0; i < shPos.count; i++) {
+    let x = shPos.getX(i), y = shPos.getY(i), z = shPos.getZ(i);
+    // x > 0 é ponta anterior (acrossomo), x < 0 é base/colo
+    const nx = x / 0.42;
+    const taper = nx > 0 ? lerp(1.0, 0.62, nx * nx) : lerp(1.0, 0.78, nx * nx);
+    const dimple = 1.0 + 0.032 * Math.sin(x * 16 + y * 12) * Math.cos(z * 14);
+    shPos.setXYZ(i, x * 1.48 * dimple, y * 0.92 * taper * dimple, z * 0.64 * taper * dimple);
+  }
+  sHeadGeo.computeVertexNormals();
+
+  const sHeadMat = new THREE.MeshPhysicalMaterial({
+    map: mucosaPink.map,
+    bumpMap: oocyteTex.bumpMap,
+    bumpScale: 0.03,
+    color: 0xf1ab98,
+    emissive: 0x8f3c37,
+    emissiveIntensity: 0.25,
+    roughness: 0.24,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.14,
+    sheen: 0.92,
+    sheenColor: new THREE.Color(0xffe1d4),
+    transparent: true,
+    opacity: 0.95
+  });
+  const sHeadMesh = new THREE.Mesh(sHeadGeo, sHeadMat);
+  heroSpermGroup.add(sHeadMesh);
+
+  // Núcleo escuro sutil visto por transparência dentro da cabeça + halo perolado
+  const sNucleus = new THREE.Mesh(
+    new THREE.SphereGeometry(0.24, 24, 18),
+    new THREE.MeshBasicMaterial({ color: 0xa14f52, transparent: true, opacity: 0.48 })
+  );
+  sNucleus.scale.set(1.4, 0.85, 0.55);
+  sNucleus.position.set(-0.06, 0, 0);
+  heroSpermGroup.add(sNucleus);
+
+  const sHeadRim = new THREE.Mesh(
+    sHeadGeo,
+    makeFresnelMaterial(THREE, 0xffe4d6, [0.5, 0.8, 0.6], 2.2, 1.15, 0.08)
+  );
+  sHeadRim.scale.setScalar(1.03);
+  heroSpermGroup.add(sHeadRim);
+
+  // Flagelo tubular estriado dinâmico (72 segmentos axiais x 12 radiais)
+  const TAIL_SEGS = 72;
+  const RAD_SEGS = 12;
+  const tailGeo = new THREE.BufferGeometry();
+  const tailVerts = new Float32Array((TAIL_SEGS + 1) * (RAD_SEGS + 1) * 3);
+  const tailNorms = new Float32Array((TAIL_SEGS + 1) * (RAD_SEGS + 1) * 3);
+  const tailIdx = [];
+  for (let i = 0; i < TAIL_SEGS; i++) {
+    for (let j = 0; j < RAD_SEGS; j++) {
+      const a = i * (RAD_SEGS + 1) + j;
+      const b = a + 1;
+      const c = a + (RAD_SEGS + 1);
+      const d = c + 1;
+      tailIdx.push(a, c, b, b, c, d);
+    }
+  }
+  tailGeo.setAttribute('position', new THREE.BufferAttribute(tailVerts, 3));
+  tailGeo.setAttribute('normal', new THREE.BufferAttribute(tailNorms, 3));
+  tailGeo.setIndex(tailIdx);
+
+  const tailMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffdfd4,
+    emissive: 0xc27b6b,
+    emissiveIntensity: 0.46,
+    roughness: 0.24,
+    clearcoat: 0.95,
+    sheen: 0.9,
+    sheenColor: new THREE.Color(0xfff5ef),
+    transparent: true,
+    opacity: 0.94
+  });
+  const tailMesh = new THREE.Mesh(tailGeo, tailMat);
+  tailMesh.frustumCulled = false;
+  heroSpermGroup.add(tailMesh);
+  const tailRim = new THREE.Mesh(
+    tailGeo,
+    makeFresnelMaterial(THREE, 0xffece2, [0.4, 0.9, 0.5], 2.0, 1.05, 0.08)
+  );
+  tailRim.frustumCulled = false;
+  heroSpermGroup.add(tailRim);
+
+  function updateFlagellum(timeSec, ampScale = 1.0) {
+    const pos = tailGeo.attributes.position;
+    const norm = tailGeo.attributes.normal;
+    const spine = [];
+    const totalLen = 3.85;
+    for (let i = 0; i <= TAIL_SEGS; i++) {
+      const s = i / TAIL_SEGS;
+      const x = -0.52 - s * totalLen;
+      const env = Math.pow(s, 0.85) * 0.62 * ampScale;
+      const y = Math.sin(s * 6.5 - timeSec * 4.2) * env;
+      const z = Math.cos(s * 6.0 - timeSec * 4.2 + 0.5) * env * 0.36;
+      spine.push(new THREE.Vector3(x, y, z));
+    }
+
+    const tangent = new THREE.Vector3();
+    const binorm = new THREE.Vector3();
+    const normalV = new THREE.Vector3();
+    const upRef = new THREE.Vector3(0, 0, 1);
+
+    for (let i = 0; i <= TAIL_SEGS; i++) {
+      const s = i / TAIL_SEGS;
+      if (i < TAIL_SEGS) tangent.subVectors(spine[i + 1], spine[i]).normalize();
+      else tangent.subVectors(spine[i], spine[i - 1]).normalize();
+
+      binorm.crossVectors(tangent, upRef).normalize();
+      if (binorm.lengthSq() < 0.001) binorm.set(0, 1, 0);
+      normalV.crossVectors(binorm, tangent).normalize();
+
+      // Raio: peça intermediária mais espessa -> afina suavemente até a ponta
+      const baseR = lerp(0.145, 0.024, Math.pow(s, 0.72));
+
+      for (let j = 0; j <= RAD_SEGS; j++) {
+        const th = (j / RAD_SEGS) * Math.PI * 2;
+        // Estrias longitudinais sutis ao longo do flagelo como na imagem anexa
+        const rib = 1.0 + 0.095 * Math.cos(4.0 * th);
+        const r = baseR * rib;
+        const cx = Math.cos(th), sy = Math.sin(th);
+        const nx = normalV.x * cx + binorm.x * sy;
+        const ny = normalV.y * cx + binorm.y * sy;
+        const nz = normalV.z * cx + binorm.z * sy;
+        const vIdx = i * (RAD_SEGS + 1) + j;
+        pos.setXYZ(vIdx, spine[i].x + nx * r, spine[i].y + ny * r, spine[i].z + nz * r);
+        norm.setXYZ(vIdx, nx, ny, nz);
+      }
+    }
+    pos.needsUpdate = true;
+    norm.needsUpdate = true;
+  }
+  updateFlagellum(0);
+
+  // Espermatozoides secundários desfocados ao redor (profundidade CGI)
+  const bgSperms = [];
+  for (let i = 0; i < 6; i++) {
+    const sg = new THREE.Group();
+    const sh = new THREE.Mesh(sHeadGeo, sHeadMat.clone());
+    sh.material.opacity = 0.45;
+    sh.scale.setScalar(0.55);
+    sg.add(sh);
+    const stCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.22, 0, 0),
+      new THREE.Vector3(-0.75, 0.14, 0.05),
+      new THREE.Vector3(-1.35, -0.14, -0.05),
+      new THREE.Vector3(-1.95, 0.10, 0)
+    ]);
+    const st = new THREE.Mesh(
+      new THREE.TubeGeometry(stCurve, 16, 0.038, 6, false),
+      new THREE.MeshBasicMaterial({ color: 0xf4c4b6, transparent: true, opacity: 0.42 })
+    );
+    sg.add(st);
+    const ang = (i / 6) * Math.PI * 2;
+    sg.position.set(Math.cos(ang) * 4.4 - 1.2, Math.sin(ang) * 2.8 + 0.8, -2.6 + (i % 3) * 1.4);
+    sg.rotation.set(0.2 * i, 0.4, -0.35 + (i % 2) * 0.2);
+    microGroup.add(sg);
+    bgSperms.push({ group: sg, basePos: sg.position.clone(), phase: i * 1.3 });
+  }
+
+  // --- 9C. Clivagem Embrionária em Close-up (Zigoto -> 2 -> 4 -> 8 células) ---
+  const cleavageGroup = new THREE.Group();
+  cleavageGroup.position.set(0.35, 0.25, 0.0);
+  microGroup.add(cleavageGroup);
+
+  const blastomeres = [];
+  const blastomereMat = new THREE.MeshPhysicalMaterial({
+    map: oocyteTex.map,
+    bumpMap: oocyteTex.bumpMap,
+    bumpScale: 0.12,
+    color: 0xf2bfb4,
+    emissive: 0x702d38,
+    emissiveIntensity: 0.24,
+    roughness: 0.36,
+    clearcoat: 0.92,
+    sheen: 0.85,
+    sheenColor: new THREE.Color(0xffe6d0)
+  });
+  for (let i = 0; i < 8; i++) {
+    const bm = new THREE.Mesh(new THREE.SphereGeometry(1.0, 40, 30), blastomereMat);
+    cleavageGroup.add(bm);
+    blastomeres.push(bm);
+  }
+  const zonaPellucida = new THREE.Mesh(
+    new THREE.SphereGeometry(2.15, 48, 36),
+    makeFresnelMaterial(THREE, 0xfff0be, [0.7, 0.7, 0.5], 2.1, 1.05, 0.06)
+  );
+  cleavageGroup.add(zonaPellucida);
+
+  // Partículas de absorção na degeneração do ovócito (Cenário B, 5B)
+  const degCount = 48;
+  const degMesh = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.13, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0xb98a9b, transparent: true, opacity: 0.55 }),
+    degCount
+  );
+  degMesh.frustumCulled = false;
+  microGroup.add(degMesh);
+  const degSeeds = Array.from({ length: degCount }, () => {
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.acos(2 * Math.random() - 1);
+    return new THREE.Vector3(Math.sin(ph) * Math.cos(th), Math.cos(ph), Math.sin(ph) * Math.sin(th));
+  });
+
+  /* ==========================================================================
+     10. RÓTULOS 3D PROJETADOS
+  ========================================================================== */
+  const ANCHORS = {
+    hipofise:       { label: 'Glândula Hipófise', target: () => new THREE.Vector3(-1.15, 4.78, 0.2), macro: true },
+    hipofiseBloq:   { label: 'Hipófise (FSH/LH inibidos)', target: () => new THREE.Vector3(-1.15, 4.78, 0.2), macro: true },
+    fsh:            { label: 'FSH (estimula folículo)', target: () => new THREE.Vector3(-2.35, 3.25, 0.4), macro: true },
+    lh:             { label: 'Pico de LH (ovulação)', target: () => new THREE.Vector3(-2.15, 3.05, 0.45), macro: true },
+    ovario:         { label: 'Ovário', target: () => new THREE.Vector3(-3.85, 0.70, 0.2), macro: true },
+    foliculo:       { label: 'Folículo Ovariano', target: () => new THREE.Vector3(-3.10, 0.92, 0.5), macro: true },
+    ovocito:        { label: 'Ovócito Secundário', target: () => macroOocyteGroup.position.clone().add(new THREE.Vector3(0, 0.35, 0)), macro: true },
+    tuba:           { label: 'Tuba Uterina (com fímbrias)', target: () => new THREE.Vector3(-1.85, 2.75, 0.2), macro: true },
+    corpoluteo:     { label: 'Corpo Lúteo', target: () => new THREE.Vector3(-3.10, 0.88, 0.45), macro: true },
+    corpoalbicante: { label: 'Corpo Albicante (cicatriz)', target: () => new THREE.Vector3(-3.10, 0.88, 0.45), macro: true },
+    estrogenos:     { label: 'Estrógenos', target: () => new THREE.Vector3(-1.25, -0.35, 0.5), macro: true },
+    progesterona:   { label: 'Progesterona', target: () => new THREE.Vector3(-0.95, -0.68, 0.55), macro: true },
+    vasos:          { label: 'Vasos Sanguíneos', target: () => new THREE.Vector3(2.45, 0.92, 0.15), macro: true },
+    endometrio:     { label: 'Endométrio (útero)', target: () => new THREE.Vector3(1.95, 0.18, 0.2), macro: true },
+    vagina:         { label: 'Canal Vaginal', target: () => new THREE.Vector3(1.30, -2.30, 0.3), macro: true },
+    embriao:        { label: 'Embrião (Nidação)', target: () => nidationGroup.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.34, 0.1)), macro: true },
+    placenta:       { label: 'Placenta Inicial', target: () => placentaGroup.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0.25, 0.42, 0.1)), macro: true },
+    hcg:            { label: 'Hormônio hCG (mantém corpo lúteo)', target: () => new THREE.Vector3(-0.35, 0.15, 0.7), macro: true },
+    ovocitoMicro:   { label: 'Ovócito Secundário', target: () => new THREE.Vector3(1.75, -0.35, 1.2), macro: false },
+    spermMicro:     { label: 'Espermatozoide', target: () => heroSpermGroup.position.clone().add(new THREE.Vector3(0.35, 0.52, 0.1)), macro: false },
+    zigotoEmb:      { label: 'Zigoto → Embrião (divisões)', target: () => new THREE.Vector3(0.35, 1.85, 0.2), macro: false },
+    ovocitoDeg:     { label: 'Ovócito em Degeneração', target: () => new THREE.Vector3(0.35, 0.45, 0.8), macro: false }
+  };
+
+  const calloutEls = {};
+  for (const key of Object.keys(ANCHORS)) {
+    const el = document.createElement('div');
+    el.className = 'callout';
+    el.style.opacity = '0';
+    el.innerHTML = `<div class="callout-pill">${ANCHORS[key].label}</div><div class="callout-stem"></div><div class="callout-dot"></div>`;
+    labelsLayer.appendChild(el);
+    calloutEls[key] = el;
+  }
+
+  /* ==========================================================================
+     11. ESTADO DA SIMULAÇÃO & CONTROLES
+  ========================================================================== */
+  const state = {
+    u: 0.25,          // Linha do tempo contínua [0..7]
+    scenario: 'A',    // 'A' (Gravidez) ou 'B' (Sem Gravidez)
+    playing: true,
+    speed: 1.0,
+    camMode: 'auto',  // auto, macro, micro, ovary, uterus
+    showLabels: true,
+    cinema: false,
+    // Órbita interativa
+    orbitAz: 0,
+    orbitEl: 0,
+    zoomMul: 1.0,
+    camCurPos: new THREE.Vector3(0.0, 1.2, 13.5),
+    camCurTarget: new THREE.Vector3(0.0, 1.0, 0.0)
+  };
+
+  const ui = {
+    scenA: document.getElementById('scenA'),
+    scenB: document.getElementById('scenB'),
+    btnLabels: document.getElementById('btnLabels'),
+    btnCinema: document.getElementById('btnCinema'),
+    btnCenter: document.getElementById('btnCenter'),
+    btnFull: document.getElementById('btnFull'),
+    phaseBadge: document.getElementById('phaseBadge'),
+    dayTag: document.getElementById('dayTag'),
+    stageTitle: document.getElementById('stageTitle'),
+    stageDesc: document.getElementById('stageDesc'),
+    hormonePills: document.getElementById('hormonePills'),
+    branchCta: document.getElementById('branchCta'),
+    legHcg: document.getElementById('legHcg'),
+    stepNodes: document.getElementById('stepNodes'),
+    scrubber: document.getElementById('scrubber'),
+    btnPlay: document.getElementById('btnPlay'),
+    btnPrev: document.getElementById('btnPrev'),
+    btnNext: document.getElementById('btnNext'),
+    btnRestart: document.getElementById('btnRestart'),
+    speedSel: document.getElementById('speedSel')
+  };
+
+  function buildStepNodes() {
+    const stages = [...SHARED_STAGES, ...BRANCH_STAGES[state.scenario]];
+    ui.stepNodes.innerHTML = stages.map((st, idx) =>
+      `<button class="step-btn" data-step="${idx}">${st.short}</button>`
+    ).join('');
+    ui.stepNodes.querySelectorAll('.step-btn').forEach(b => {
+      b.onclick = () => jumpToStage(Number(b.dataset.step));
+    });
+  }
+
+  let lastRenderedIdx = -1;
+  let lastRenderedScen = '';
+
+  function syncHud(force = false) {
+    const { meta, idx, local } = getStageMeta(state.u, state.scenario);
+    const bio = evalBiology(state.u, state.scenario);
+
+    ui.scenA.className = state.scenario === 'A' ? 'active-a' : '';
+    ui.scenB.className = state.scenario === 'B' ? 'active-b' : '';
+    ui.legHcg.style.display = state.scenario === 'A' ? 'inline-flex' : 'none';
+    ui.scrubber.value = state.u.toFixed(3);
+
+    // Calcular dia aproximado nos primeiros 4 estágios
+    let dayText = meta.dayLabel;
+    if (idx === 0) dayText = `Dia ${Math.min(5, Math.max(1, Math.round(1 + local * 4)))} · (Dias 1 a 5)`;
+    else if (idx === 1) dayText = `Dia ${Math.min(12, Math.max(6, Math.round(6 + local * 6)))} · (Dias 6 a 12)`;
+    else if (idx === 2) dayText = `Dia ${Math.round(13 + local * 2)} · (Por volta do 14º dia)`;
+    else if (idx === 3) dayText = `Dia ${Math.min(28, Math.max(16, Math.round(16 + local * 12)))} · (Dias 16 a 28)`;
+    ui.dayTag.textContent = dayText;
+
+    // Badges de hormônios atualizados em tempo real
+    const pills = [
+      ['FSH', 'var(--fsh)', bio.fsh],
+      ['LH', 'var(--lh)', bio.lh],
+      ['Estrógenos', 'var(--est)', bio.est],
+      ['Progesterona', 'var(--prog)', bio.prog]
+    ];
+    if (state.scenario === 'A' && idx >= 4) pills.push(['hCG (Placenta)', 'var(--hcg)', bio.hcg]);
+    ui.hormonePills.innerHTML = pills.map(([n, c, val]) =>
+      `<div class="hpill"><span class="hpill-left"><i class="hdot" style="background:${c}"></i>${n}</span><span class="hval">${levelWord(val)}</span></div>`
+    ).join('');
+
+    if (force || idx !== lastRenderedIdx || state.scenario !== lastRenderedScen) {
+      lastRenderedIdx = idx;
+      lastRenderedScen = state.scenario;
+
+      ui.phaseBadge.textContent = `Etapa ${idx + 1} de 7 · ${meta.badge}`;
+      ui.phaseBadge.className = 'phase-badge' + (idx >= 4 ? (state.scenario === 'A' ? ' scen-a' : ' scen-b') : '');
+      ui.stageTitle.textContent = meta.title;
+      ui.stageDesc.innerHTML = meta.desc;
+
+      // Botões contextuais de bifurcação ou reinício do ciclo
+      if (idx === 3) {
+        ui.branchCta.innerHTML = `
+          <span class="branch-cta-label">Escolha o desfecho após a ovulação:</span>
+          <div class="branch-btns">
+            <button class="btn-a" id="goA">Cenário A: Ocorre Gravidez</button>
+            <button class="btn-b" id="goB">Cenário B: Sem Gravidez</button>
+          </div>`;
+        document.getElementById('goA').onclick = () => { setScenario('A'); jumpToStage(4); };
+        document.getElementById('goB').onclick = () => { setScenario('B'); jumpToStage(4); };
+      } else if (idx === 6 && state.scenario === 'B') {
+        ui.branchCta.innerHTML = `
+          <span class="branch-cta-label">Fim do ciclo sem fecundação — pronto para reiniciar:</span>
+          <div class="branch-btns">
+            <button class="btn-restart" id="ctaRestart">↺ Recomeçar Novo Ciclo (Dia 1)</button>
+            <button class="btn-a" id="ctaSwapA">Comparar com Cenário A</button>
+          </div>`;
+        document.getElementById('ctaRestart').onclick = () => { jumpToStage(0); state.playing = true; updatePlayBtn(); };
+        document.getElementById('ctaSwapA').onclick = () => { setScenario('A'); jumpToStage(4); };
+      } else if (idx === 6 && state.scenario === 'A') {
+        ui.branchCta.innerHTML = `
+          <span class="branch-cta-label">Início da gestação estabelecido (novo ciclo bloqueado):</span>
+          <div class="branch-btns">
+            <button class="btn-b" id="ctaSwapB">Ver Cenário B (Menstruação)</button>
+            <button id="ctaRestartA">↺ Voltar ao Dia 1</button>
+          </div>`;
+        document.getElementById('ctaSwapB').onclick = () => { setScenario('B'); jumpToStage(4); };
+        document.getElementById('ctaRestartA').onclick = () => { jumpToStage(0); state.playing = true; updatePlayBtn(); };
+      } else {
+        ui.branchCta.innerHTML = '';
+      }
+
+      ui.stepNodes.querySelectorAll('.step-btn').forEach((b, i) => {
+        b.className = 'step-btn' + (i === idx ? ' active' : i < idx ? ' passed' : '');
+      });
+      ui.btnPrev.disabled = idx === 0;
+      ui.btnNext.disabled = idx === 6;
+    }
+
+    drawHormoneChart();
+  }
+
+  function updatePlayBtn() {
+    ui.btnPlay.textContent = state.playing ? '❚❚ Pausar' : '▶ Reproduzir';
+  }
+
+  let simClock = 0.05;
+
+  function setScenario(s) {
+    state.scenario = s;
+    buildStepNodes();
+    syncHud(true);
+    updateScene(0.016, simClock);
+    renderer.render(scene, camera);
+  }
+
+  function jumpToStage(idx) {
+    state.u = idx === 0 ? 0.08 : idx + 0.05;
+    state.orbitAz = 0;
+    state.orbitEl = 0;
+    state.zoomMul = 1.0;
+    syncHud(true);
+    updateScene(0.016, simClock);
+    renderer.render(scene, camera);
+  }
+
+  // Eventos dos botões
+  ui.scenA.onclick = () => setScenario('A');
+  ui.scenB.onclick = () => setScenario('B');
+  ui.btnPlay.onclick = () => {
+    if (!state.playing && state.u >= 6.95) state.u = 0.02;
+    state.playing = !state.playing;
+    updatePlayBtn();
+  };
+  ui.btnPrev.onclick = () => {
+    const cur = Math.floor(state.u);
+    jumpToStage(Math.max(0, cur - 1));
+  };
+  ui.btnNext.onclick = () => {
+    const cur = Math.floor(state.u);
+    jumpToStage(Math.min(6, cur + 1));
+  };
+  ui.btnRestart.onclick = () => {
+    state.u = 0.02;
+    state.playing = true;
+    updatePlayBtn();
+    syncHud(true);
+  };
+  ui.speedSel.onchange = e => { state.speed = Number(e.target.value); };
+  ui.scrubber.oninput = e => {
+    state.u = Number(e.target.value);
+    syncHud();
+    updateScene(0.016, simClock);
+    renderer.render(scene, camera);
+  };
+  ui.scrubber.onchange = ui.scrubber.oninput;
+
+  document.querySelectorAll('[data-cam]').forEach(btn => {
+    btn.onclick = () => {
+      state.camMode = btn.dataset.cam;
+      state.orbitAz = 0; state.orbitEl = 0; state.zoomMul = 1.0;
+      document.querySelectorAll('[data-cam]').forEach(x => x.classList.remove('active-cam'));
+      btn.classList.add('active-cam');
+    };
+  });
+
+  ui.btnLabels.onclick = () => {
+    state.showLabels = !state.showLabels;
+    ui.btnLabels.classList.toggle('btn-on', state.showLabels);
+    labelsLayer.style.display = state.showLabels ? 'block' : 'none';
+  };
+  ui.btnCinema.onclick = () => {
+    state.cinema = !state.cinema;
+    document.body.classList.toggle('cinema', state.cinema);
+    ui.btnCinema.classList.toggle('btn-on', !state.cinema);
+  };
+  ui.btnCinema.classList.add('btn-on');
+
+  ui.btnCenter.onclick = () => {
+    state.orbitAz = 0; state.orbitEl = 0; state.zoomMul = 1.0;
+  };
+  ui.btnFull.onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen?.().catch(() => {});
+  };
+
+  // Órbita suave com mouse e toque
+  let dragging = false, lastX = 0, lastY = 0, pinchDist = 0;
+  canvas.addEventListener('pointerdown', e => {
+    dragging = true; lastX = e.clientX; lastY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointerup', () => { dragging = false; });
+  canvas.addEventListener('pointercancel', () => { dragging = false; });
+  canvas.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    state.orbitAz = Math.max(-1.45, Math.min(1.45, state.orbitAz - dx * 0.0055));
+    state.orbitEl = Math.max(-0.75, Math.min(0.75, state.orbitEl + dy * 0.0045));
+  });
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    state.zoomMul = Math.max(0.55, Math.min(1.65, state.zoomMul + e.deltaY * 0.0008));
+  }, { passive: false });
+  canvas.addEventListener('touchstart', e => {
+    if (e.touches.length === 2) {
+      pinchDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+    }
+  }, { passive: true });
+  canvas.addEventListener('touchmove', e => {
+    if (e.touches.length === 2) {
+      const nd = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      if (pinchDist > 0) state.zoomMul = Math.max(0.55, Math.min(1.65, state.zoomMul * (pinchDist / nd)));
+      pinchDist = nd;
+    }
+  }, { passive: true });
+
+  window.addEventListener('keydown', e => {
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+    if (e.code === 'Space') { e.preventDefault(); ui.btnPlay.click(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); ui.btnNext.click(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); ui.btnPrev.click(); }
+    else if (e.key.toLowerCase() === 'a') setScenario('A');
+    else if (e.key.toLowerCase() === 'b') setScenario('B');
+    else if (e.key.toLowerCase() === 'r') ui.btnCenter.click();
+  });
+
+  /* ==========================================================================
+     12. GRÁFICO HORMONAL SINCRONIZADO EM CANVAS 2D
+  ========================================================================== */
+  function drawHormoneChart() {
+    const w = chartCanvas.width, h = chartCanvas.height;
+    const ctx = chartCtx;
+    ctx.clearRect(0, 0, w, h);
+
+    const padL = 12, padR = 12, padT = 14, padB = 56;
+    const cw = w - padL - padR;
+    const ch = h - padT - padB;
+
+    // Linhas divisórias das 7 etapas e faixa de ovulação
+    for (let i = 0; i <= 7; i++) {
+      const x = padL + (i / 7) * cw;
+      ctx.strokeStyle = i === 4 ? 'rgba(255,207,120,0.34)' : 'rgba(255,255,255,0.07)';
+      ctx.lineWidth = i === 4 ? 1.5 : 1;
+      ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ch); ctx.stroke();
+    }
+    // Destaque sutil na janela de ovulação (u ~ 2..3)
+    ctx.fillStyle = 'rgba(255, 201, 71, 0.06)';
+    ctx.fillRect(padL + (2 / 7) * cw, padT, (1 / 7) * cw, ch);
+
+    const series = [
+      { key: 'fsh',  color: '#4ce5d4', lw: 2.0 },
+      { key: 'lh',   color: '#ffc947', lw: 2.2 },
+      { key: 'est',  color: '#ff70a6', lw: 2.3 },
+      { key: 'prog', color: '#c084fc', lw: 2.5 }
+    ];
+    if (state.scenario === 'A') series.push({ key: 'hcg', color: '#6ee7b7', lw: 2.3 });
+
+    const N = 112;
+    for (const s of series) {
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.lw;
+      ctx.beginPath();
+      for (let i = 0; i <= N; i++) {
+        const uu = (i / N) * 7;
+        const val = evalBiology(uu, state.scenario)[s.key];
+        const x = padL + (uu / 7) * cw;
+        const y = padT + ch - val * (ch - 8) - 4;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // Faixa inferior: espessura do endométrio
+    const eTop = padT + ch + 10;
+    const eH = 26;
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    ctx.fillRect(padL, eTop, cw, eH);
+    const endoGrad = ctx.createLinearGradient(0, eTop, 0, eTop + eH);
+    endoGrad.addColorStop(0, 'rgba(232, 21, 66, 0.92)');
+    endoGrad.addColorStop(1, 'rgba(130, 10, 38, 0.78)');
+    ctx.fillStyle = endoGrad;
+    ctx.beginPath();
+    ctx.moveTo(padL, eTop + eH);
+    for (let i = 0; i <= N; i++) {
+      const uu = (i / N) * 7;
+      const val = evalBiology(uu, state.scenario).endo;
+      const x = padL + (uu / 7) * cw;
+      const y = eTop + eH - val * (eH - 3);
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(padL + cw, eTop + eH);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255,225,232,0.72)';
+    ctx.font = '600 10px system-ui, sans-serif';
+    ctx.fillText('Espessura do Endométrio', padL + 6, eTop + 12);
+
+    // Marcadores de etapa embaixo
+    const labels = state.scenario === 'A'
+      ? ['Menstr.', 'Prolif.', 'Ovul.', 'Secret.', 'Fecund.', 'Plac.', 'Bloq.']
+      : ['Menstr.', 'Prolif.', 'Ovul.', 'Secret.', 'Degen.', 'C.Alb.', 'Menstr.'];
+    ctx.fillStyle = 'rgba(220, 200, 214, 0.72)';
+    ctx.textAlign = 'center';
+    for (let i = 0; i < 7; i++) {
+      ctx.fillText(labels[i], padL + ((i + 0.5) / 7) * cw, h - 5);
+    }
+    ctx.textAlign = 'left';
+
+    // Cursor Playhead sincronizado com state.u
+    const px = padL + (state.u / 7) * cw;
+    ctx.strokeStyle = '#ffcf78';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(px, padT - 4);
+    ctx.lineTo(px, eTop + eH + 2);
+    ctx.stroke();
+    ctx.fillStyle = '#ffcf78';
+    ctx.beginPath();
+    ctx.arc(px, padT - 2, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /* ==========================================================================
+     13. ATUALIZAÇÃO DE CADA FRAME (BIOLOGIA, ANIMAÇÃO CGI E CÂMERA)
+  ========================================================================== */
+  const projVec = new THREE.Vector3();
+  const dummy = new THREE.Object3D();
+
+  function updateHormoneStream(stream, timeSec, amount) {
+    const active = amount > 0.08;
+    stream.tube.visible = active;
+    stream.inst.visible = active;
+    if (!active) return;
+    stream.tube.material.opacity = 0.08 + amount * 0.22;
+    stream.inst.material.opacity = Math.min(1, 0.25 + amount * 0.85);
+    const count = Math.max(4, Math.round(stream.particleCount * amount));
+    stream.inst.count = count;
+    const clock = Math.max(0, timeSec);
+    for (let i = 0; i < count; i++) {
+      const rawT = ((i / count) + clock * (0.18 + 0.22 * amount)) % 1.0;
+      const t = Math.min(0.9999, Math.max(0.0001, (rawT + 1.0) % 1.0));
+      const p = stream.curve.getPointAt(t);
+      dummy.position.copy(p);
+      const s = (0.65 + 0.65 * amount) * Math.sin(t * Math.PI);
+      dummy.scale.setScalar(Math.max(0.15, s));
+      dummy.updateMatrix();
+      stream.inst.setMatrixAt(i, dummy.matrix);
+    }
+    stream.inst.instanceMatrix.needsUpdate = true;
+  }
+
+  function updateScene(dt, elapsed) {
+    const u = state.u;
+    const scen = state.scenario;
+    const bio = evalBiology(u, scen);
+    const { idx, local } = getStageMeta(u, scen);
+
+    // 1. Decidir se estamos exibindo Macro Anatomia ou Micro CGI Close-up
+    let wantMicro = false;
+    let microBlend = 0;
+    if (state.camMode === 'micro') {
+      wantMicro = true; microBlend = 1.0;
+    } else if (state.camMode === 'auto') {
+      if (idx === 4 && scen === 'A') {
+        // Etapa 5A: primeiros 72% mostram fecundação + zigoto + clivagem em CGI; últimos 28% mostram nidação no útero!
+        wantMicro = local < 0.72;
+        microBlend = wantMicro ? 1.0 : 0.0;
+      } else if (idx === 4 && scen === 'B') {
+        // Etapa 5B: mostra ovócito sem fecundação degenerando em CGI
+        wantMicro = true; microBlend = 1.0;
+      }
+    }
+
+    macroGroup.visible = microBlend < 0.99;
+    microGroup.visible = microBlend > 0.01;
+
+    // Ajuste de iluminação dramática para CGI Micro vs Anatomia Macro
+    if (microGroup.visible) {
+      keyLight.intensity = 0.62;
+      keyLight.position.set(-5.5, 5.2, 3.2);
+      rimLight.intensity = 3.15;
+      rimLight.position.set(8.5, 4.5, -5.5);
+      renderer.toneMappingExposure = 1.02;
+    } else {
+      keyLight.intensity = 1.48;
+      keyLight.position.set(-4.5, 6.2, 6.8);
+      rimLight.intensity = 2.25;
+      rimLight.position.set(7.5, 3.8, -5.2);
+      renderer.toneMappingExposure = 1.15;
+    }
+
+    // 2. Atualizar Anatomia Macro
+    if (macroGroup.visible) {
+      // Hipófise pulsa quando libera FSH ou LH; escurece quando bloqueada em 7A
+      const pitDrive = Math.max(bio.fsh, bio.lh);
+      const pulse = 1 + Math.sin(elapsed * 4.2) * 0.06 * pitDrive;
+      lobeA.scale.set(1.05 * pulse, 1.15 * pulse, 0.9 * pulse);
+      pitMat.emissiveIntensity = 0.14 + pitDrive * 0.72;
+      pitAuraMat.uniforms.uColor.value.setHex(bio.lh > bio.fsh * 1.1 ? 0xffc947 : 0x4ce5d4);
+      pitAuraMat.uniforms.uIntensity.value = 0.25 + pitDrive * 1.15;
+
+      // Fluxos hormonais
+      updateHormoneStream(streamFSH, elapsed, bio.fsh);
+      updateHormoneStream(streamLH, elapsed, bio.lh);
+      updateHormoneStream(streamEst, elapsed, bio.est);
+      updateHormoneStream(streamProg, elapsed, bio.prog);
+      updateHormoneStream(streamHCG, elapsed, bio.hcg);
+
+      // Fímbrias balançando suavemente
+      for (const f of fimbriaTips) {
+        f.mesh.rotation.z = Math.sin(elapsed * 2.2 + f.baseAng) * 0.14;
+        f.mesh.rotation.x = Math.cos(elapsed * 1.9 + f.baseAng) * 0.12;
+      }
+
+      // Folículo ovariano dominante (cresce em u=0..2.45, rompe na ovulação)
+      const follVis = u < 2.68;
+      follicleGroup.visible = follVis;
+      if (follVis) {
+        const gScale = u < 1.0 ? 0.32 : lerp(0.32, 1.18, smoothstep(1.0, 2.38, u));
+        follicleGroup.scale.setScalar(gScale);
+        // Na aproximação da ovulação, o folículo migra para a borda externa do ovário (perto das fímbrias)
+        const bulge = smoothstep(1.6, 2.45, u);
+        follicleGroup.position.set(lerp(0.15, 0.56, bulge), lerp(0.05, 0.62, bulge), lerp(0.08, 0.22, bulge));
+        follOuterMat.opacity = u > 2.45 ? lerp(0.65, 0.0, (u - 2.45) / 0.22) : 0.68;
+      }
+
+      // Explosão de fluido na ovulação (u = 2.38..2.85)
+      const isBurst = u >= 2.36 && u <= 2.90;
+      burstMesh.visible = isBurst;
+      if (isBurst) {
+        const bt = (u - 2.36) / 0.54;
+        burstMesh.material.opacity = (1 - bt) * 0.85;
+        for (let i = 0; i < burstCount; i++) {
+          burstDummy.position.set(0.55, 0.62, 0.22).addScaledVector(burstDirs[i], bt * 1.15);
+          burstDummy.scale.setScalar((1 - bt * 0.6) * 1.0);
+          burstDummy.updateMatrix();
+          burstMesh.setMatrixAt(i, burstDummy.matrix);
+        }
+        burstMesh.instanceMatrix.needsUpdate = true;
+      }
+
+      // Corpo Lúteo (u >= 2.55) -> mantém ativo em Cenário A, vira Corpo Albicante em Cenário B
+      const luteumVis = u >= 2.55;
+      luteumGroup.visible = luteumVis;
+      if (luteumVis) {
+        const form = smoothstep(2.55, 3.25, u);
+        let lScale = lerp(0.35, 1.08, form);
+
+        if (scen === 'A' && u >= 4.8) {
+          lScale = 1.12 + 0.04 * Math.sin(elapsed * 2.5);
+          luteumMesh.visible = true;
+          albicansMesh.visible = false;
+          luteumMat.opacity = 1.0;
+          luteumMat.emissiveIntensity = 0.35;
+        } else if (scen === 'B' && u >= 4.85) {
+          const deg = smoothstep(4.85, 5.45, u);
+          lScale = lerp(1.08, 0.44, deg);
+          luteumMesh.visible = deg < 0.98;
+          albicansMesh.visible = deg > 0.02;
+          luteumMat.opacity = 1.0 - deg;
+          luteumMat.emissiveIntensity = lerp(0.28, 0.02, deg);
+          albicansMat.opacity = deg;
+        } else {
+          luteumMesh.visible = true;
+          albicansMesh.visible = false;
+          luteumMat.opacity = 1.0;
+          luteumMat.emissiveIntensity = 0.28;
+        }
+        luteumGroup.scale.setScalar(lScale);
+      }
+
+      // Posição do ovócito na anatomia macro (entrega suave para nidationGroup em 5A)
+      const ovulDone = u >= 2.42;
+      const macroOocVis = u >= 1.2 && !(scen === 'B' && u >= 5.65) && !(scen === 'A' && u >= 4.74);
+      macroOocyteGroup.visible = macroOocVis;
+      if (macroOocVis) {
+        if (!ovulDone) {
+          // Dentro do folículo ovariano
+          macroOocyteGroup.position.copy(ovaryPos).add(follicleGroup.position);
+          macroOocyteGroup.scale.setScalar(0.65);
+        } else if (u < 3.5) {
+          const tt = smoothstep(2.42, 3.5, u) * 0.45;
+          macroOocyteGroup.position.copy(tubeCurve.getPointAt(tt));
+          macroOocyteGroup.scale.setScalar(1.0);
+        } else if (u < 4.0) {
+          macroOocyteGroup.position.copy(tubeCurve.getPointAt(0.45 + 0.1 * smoothstep(3.5, 4.0, u)));
+          macroOocyteGroup.scale.setScalar(1.0);
+        } else if (scen === 'A') {
+          const tt = lerp(0.55, 0.99, smoothstep(4.0, 4.72, u));
+          macroOocyteGroup.position.copy(tubeCurve.getPointAt(tt));
+          macroOocyteGroup.scale.setScalar(1.05);
+        } else {
+          const tt = lerp(0.55, 0.72, smoothstep(4.0, 5.2, u));
+          macroOocyteGroup.position.copy(tubeCurve.getPointAt(tt));
+          macroOocyteGroup.scale.setScalar(lerp(1.0, 0.12, smoothstep(4.5, 5.6, u)));
+        }
+      }
+
+      // Atualizar espessura e cor vibrante do endométrio + crescimento progressivo dos vasos sanguíneos
+      updateCutawayCavity(endoGeo, bio.endo);
+      const endoRich = smoothstep(0.16, 0.96, bio.endo);
+      const colThin = new THREE.Color(0x8c4a5e);
+      const colRich = new THREE.Color(0xe81542);
+      const emThin = new THREE.Color(0x260610);
+      const emRich = new THREE.Color(0x9c0725);
+      endoMat.color.lerpColors(colThin, colRich, endoRich);
+      endoMat.emissive.lerpColors(emThin, emRich, endoRich);
+      endoMat.emissiveIntensity = lerp(0.12, 0.72, endoRich);
+
+      const vascActive = bio.vasc > 0.12;
+      vesselsGroup.visible = vascActive;
+      if (vascActive) {
+        const vascNorm = smoothstep(0.12, 0.95, bio.vasc);
+        vesselMat.opacity = lerp(0.18, 0.98, vascNorm);
+        vesselMat.emissiveIntensity = lerp(0.25, 0.95, vascNorm) + 0.12 * Math.sin(elapsed * 4.2) * vascNorm;
+        for (const vm of vesselItems) {
+          const grow = Math.min(1, Math.max(0, (vascNorm - vm.delay * 0.55) / 0.52));
+          const rings = Math.floor((vm.totalIdx / vm.ringIdx) * grow) * vm.ringIdx;
+          vm.geo.setDrawRange(0, rings);
+          vm.mesh.visible = rings > 0;
+        }
+      }
+
+      // Nidação suave (descida contínua ao longo da cavidade até alojar-se) + Leito decidual + Placenta Inicial
+      const nidVis = scen === 'A' && u >= 4.72;
+      nidationGroup.visible = nidVis;
+      if (nidVis) {
+        const nidGlide = smoothstep(4.72, 5.20, u);
+        nidationGroup.position.copy(implantationCurve.getPointAt(lerp(0.05, 1.0, nidGlide)));
+        const embScale = lerp(0.75, 1.12, smoothstep(4.72, 5.25, u));
+        nidationGroup.scale.setScalar(embScale);
+        blastCluster.rotation.y = elapsed * 0.55 * (1 - smoothstep(5.05, 5.45, u));
+        amnioBubble.scale.setScalar(lerp(0.88, 1.18, smoothstep(4.95, 6.4, u)));
+      }
+
+      const decVis = scen === 'A' && u >= 4.92;
+      deciduaGroup.visible = decVis;
+      if (decVis) {
+        const decGrow = smoothstep(4.92, 5.38, u);
+        deciduaGroup.scale.setScalar(Math.max(0.01, decGrow));
+      }
+
+      const placVis = scen === 'A' && u >= 5.02;
+      placentaGroup.visible = placVis;
+      if (placVis) {
+        const placGrow = smoothstep(5.02, 5.65, u);
+        placentaDisc.scale.setScalar(Math.max(0.01, placGrow));
+        placentaHcgAura.scale.set(0.85 * placGrow, 1.2 * placGrow, 0.85 * placGrow);
+        const villiT = smoothstep(5.10, 6.20, u);
+        for (const pv of placentaVilliItems) {
+          const vg = Math.min(1, Math.max(0, (villiT - pv.delay) / 0.65));
+          pv.geo.setDrawRange(0, Math.floor((pv.totalIdx / pv.ringIdx) * vg) * pv.ringIdx);
+        }
+      }
+
+      // Partículas de sangramento menstrual (Etapa 1: u < 0.95 e Etapa 7B: scen B && u >= 5.95)
+      const isMenst = (u < 0.95) || (scen === 'B' && u >= 5.98);
+      shedMesh.visible = isMenst;
+      if (isMenst) {
+        const intensity = u < 0.95 ? (1 - smoothstep(0.65, 0.95, u)) : smoothstep(5.98, 6.35, u);
+        shedMesh.material.opacity = intensity * 0.92;
+        for (let i = 0; i < shedCount; i++) {
+          const sd = shedSeeds[i];
+          const progFall = (sd.phase + elapsed * 0.24) % 1.0;
+          const yy = lerp(1.75, -3.45, progFall);
+          // Funil acompanha raio do útero -> colo -> vagina
+          const funnelW = yy > -0.25 ? 0.65 : 0.24;
+          const xx = sd.xOff * funnelW;
+          const zz = sd.zOff * funnelW + 0.12;
+          dummy.position.set(xx, yy, zz);
+          dummy.rotation.set(elapsed * sd.rotSpeed, elapsed * sd.rotSpeed * 0.7, 0);
+          const fMul = 0.4 + 0.6 * intensity;
+          dummy.scale.set(sd.sx * fMul, sd.sy * fMul, sd.sz * fMul);
+          dummy.updateMatrix();
+          shedMesh.setMatrixAt(i, dummy.matrix);
+        }
+        shedMesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+
+    // 3. Atualizar Cena Micro CGI (Referência da Imagem Anexa)
+    if (microGroup.visible) {
+      // Em 5A: 0..0.38 = aproximação do espermatozoide (pose idêntica à foto); 0.38..0.52 = contato + onda cortical; 0.52..0.76 = zigoto -> 2 -> 4 -> 8 células!
+      // Se usuário clicou "Close-up CGI" fora de 5A/5B, mostrar o enquadramento herói clássico da fecundação!
+      const is5B = scen === 'B' && idx === 4;
+      const is5A = scen === 'A' && idx === 4;
+      const t5A = is5A ? local : 0.28; // Pose icônica por padrão quando explorado livremente via botão
+
+      const inCleavage = is5A && t5A >= 0.52;
+      heroEggGroup.visible = !inCleavage;
+      heroSpermGroup.visible = !is5B && (!is5A || t5A < 0.54);
+      cleavageGroup.visible = inCleavage;
+      degMesh.visible = is5B && local > 0.35;
+
+      // Microvilos amarelos oscilando suavemente na superfície do ovócito
+      if (heroEggGroup.visible) {
+        const degFade = is5B ? lerp(1.0, 0.15, smoothstep(0.25, 0.9, local)) : 1.0;
+        heroEggGroup.scale.setScalar(is5B ? lerp(1.0, 0.62, smoothstep(0.3, 0.95, local)) : 1.0);
+        heroEggMesh.rotation.y = elapsed * 0.035;
+        villaMat.opacity = 0.85 * degFade;
+
+        for (let i = 0; i < villaCount; i++) {
+          const vd = villaData[i];
+          const sway = Math.sin(elapsed * 2.1 + vd.phase) * 0.12;
+          tmpNormal.copy(vd.dir).applyAxisAngle(tmpAxisY, sway).normalize();
+          tmpQuat.setFromUnitVectors(tmpAxisY, tmpNormal);
+          tmpScale.set(1, vd.lenScale * degFade, 1);
+          tmpMat4.compose(vd.pos, tmpQuat, tmpScale);
+          villaInst.setMatrixAt(i, tmpMat4);
+        }
+        villaInst.instanceMatrix.needsUpdate = true;
+
+        // Onda cortical dourada ao encostar
+        if (is5A && t5A >= 0.36 && t5A < 0.54) {
+          const pulseWave = Math.sin(((t5A - 0.36) / 0.18) * Math.PI);
+          corticalMat.uniforms.uIntensity.value = pulseWave * 1.9;
+        } else {
+          corticalMat.uniforms.uIntensity.value = 0.0;
+        }
+      }
+
+      // Espermatozoide herói nadando & acoplando exatamente como na foto anexa (cabeça à esquerda, cauda em S à direita)
+      if (heroSpermGroup.visible) {
+        const swimT = is5A ? smoothstep(0.0, 0.38, t5A) : (0.78 + Math.sin(elapsed * 0.55) * 0.08);
+        const sx = lerp(-0.15, -1.05, swimT);
+        const sy = lerp(0.95, 0.65, swimT) + Math.sin(elapsed * 1.4) * 0.035;
+        const sz = lerp(1.62, 1.48, swimT);
+        heroSpermGroup.position.set(sx, sy, sz);
+        heroSpermGroup.rotation.set(0.14, Math.PI - 0.14, 0.18 + Math.sin(elapsed * 1.5) * 0.025);
+        const sFade = is5A && t5A > 0.42 ? lerp(1.0, 0.0, (t5A - 0.42) / 0.12) : 1.0;
+        sHeadMat.opacity = 0.95 * sFade;
+        tailMat.opacity = 0.94 * sFade;
+        tailRim.visible = sFade > 0.05;
+        updateFlagellum(elapsed, is5A && t5A > 0.38 ? 0.55 : 0.85);
+      }
+
+      // Espermatozoides secundários desfocados
+      for (const bs of bgSperms) {
+        bs.group.visible = !is5B && !inCleavage;
+        if (bs.group.visible) {
+          bs.group.position.x = bs.basePos.x + Math.sin(elapsed * 0.7 + bs.phase) * 0.35;
+          bs.group.position.y = bs.basePos.y + Math.cos(elapsed * 0.6 + bs.phase) * 0.22;
+        }
+      }
+
+      // Clivagem celular (zigoto -> 2 -> 4 -> 8 células do embrião)
+      if (cleavageGroup.visible) {
+        const ct = (t5A - 0.52) / 0.20; // 0..1
+        let nCells = 1;
+        if (ct > 0.72) nCells = 8;
+        else if (ct > 0.46) nCells = 4;
+        else if (ct > 0.20) nCells = 2;
+
+        const configs = {
+          1: [[0,0,0, 1.65]],
+          2: [[-0.78,0,0, 1.05],[0.78,0,0, 1.05]],
+          4: [[-0.68,0.68,0.18, 0.82],[0.68,0.68,-0.18, 0.82],[-0.68,-0.68,-0.18, 0.82],[0.68,-0.68,0.18, 0.82]],
+          8: [
+            [-0.58,0.58,0.58, 0.62],[0.58,0.58,0.58, 0.62],[-0.58,-0.58,0.58, 0.62],[0.58,-0.58,0.58, 0.62],
+            [-0.58,0.58,-0.58, 0.62],[0.58,0.58,-0.58, 0.62],[-0.58,-0.58,-0.58, 0.62],[0.58,-0.58,-0.58, 0.62]
+          ]
+        };
+        const list = configs[nCells];
+        for (let i = 0; i < 8; i++) {
+          blastomeres[i].visible = i < nCells;
+          if (i < nCells) {
+            const [bx, by, bz, br] = list[i];
+            blastomeres[i].position.set(bx, by, bz);
+            blastomeres[i].scale.setScalar(br);
+          }
+        }
+        cleavageGroup.rotation.y = elapsed * 0.35;
+        cleavageGroup.rotation.x = Math.sin(elapsed * 0.5) * 0.18;
+      }
+
+      // Degeneração em partículas absorvidas (Cenário B, 5B)
+      if (degMesh.visible) {
+        const dtB = smoothstep(0.35, 1.0, local);
+        degMesh.material.opacity = (1 - dtB * 0.7) * 0.65;
+        for (let i = 0; i < degCount; i++) {
+          const dir = degSeeds[i];
+          dummy.position.set(0.35, -2.05, -0.85).addScaledVector(dir, 2.4 + dtB * 2.6);
+          dummy.scale.setScalar(lerp(1.1, 0.25, dtB));
+          dummy.updateMatrix();
+          degMesh.setMatrixAt(i, dummy.matrix);
+        }
+        degMesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+
+    // 4. Coreografia Automática de Câmera + Órbita do Usuário (enquadramento livre dos painéis)
+    let basePos = new THREE.Vector3(-0.75, 1.15, 16.2);
+    let baseTarget = new THREE.Vector3(-0.75, 1.05, 0.0);
+
+    let effectiveCam = state.camMode;
+    if (effectiveCam === 'auto') {
+      if (wantMicro) effectiveCam = 'micro';
+      else if (idx === 4 && scen === 'A') effectiveCam = 'nidation';
+      else if (idx === 5 && scen === 'A') effectiveCam = 'placentaMacro';
+      else if (idx === 0 || (idx === 6 && scen === 'B')) effectiveCam = 'uterus';
+      else if (idx === 2 || (idx === 5 && scen === 'B')) effectiveCam = 'ovary';
+      else effectiveCam = 'macro';
+    }
+
+    if (effectiveCam === 'micro') {
+      basePos.set(0.0, 0.55, 7.8);
+      baseTarget.set(0.0, 0.05, 0.0);
+    } else if (effectiveCam === 'nidation') {
+      basePos.set(1.55, 1.32, 6.8);
+      baseTarget.set(1.55, 1.18, 0.0);
+    } else if (effectiveCam === 'placentaMacro') {
+      basePos.set(-0.55, 1.0, 14.5);
+      baseTarget.set(-0.55, 0.95, 0.0);
+    } else if (effectiveCam === 'ovary') {
+      basePos.set(-3.75, 1.35, 9.2);
+      baseTarget.set(-3.75, 0.90, 0.0);
+    } else if (effectiveCam === 'uterus') {
+      basePos.set(1.15, 0.30, 10.2);
+      baseTarget.set(1.15, -0.15, 0.0);
+    }
+
+    // Aplicar órbita esférica suave sobre a posição base
+    const offset = basePos.clone().sub(baseTarget);
+    const dist = offset.length() * state.zoomMul;
+    const baseAz = Math.atan2(offset.x, offset.z);
+    const baseEl = Math.asin(Math.max(-0.95, Math.min(0.95, offset.y / offset.length())));
+    const az = baseAz + state.orbitAz;
+    const el = Math.max(-1.1, Math.min(1.1, baseEl + state.orbitEl));
+
+    const goalPos = new THREE.Vector3(
+      baseTarget.x + dist * Math.cos(el) * Math.sin(az),
+      baseTarget.y + dist * Math.sin(el),
+      baseTarget.z + dist * Math.cos(el) * Math.cos(az)
+    );
+
+    const kCam = 1 - Math.exp(-dt * 4.5);
+    state.camCurPos.lerp(goalPos, kCam);
+    state.camCurTarget.lerp(baseTarget, kCam);
+    camera.position.copy(state.camCurPos);
+    camera.lookAt(state.camCurTarget);
+
+    // Bokeh sutil
+    bokehPoints.rotation.y = elapsed * 0.015;
+
+    // 5. Projetar Rótulos 3D da Etapa Atual (com margem segura contra cortes no HUD)
+    if (state.showLabels) {
+      const { meta } = getStageMeta(u, scen);
+      let labelList = meta.labels;
+      if (idx === 4 && scen === 'A') {
+        if (microGroup.visible) {
+          labelList = local >= 0.52 ? ['zigotoEmb'] : ['ovocitoMicro', 'spermMicro'];
+        } else {
+          labelList = ['embriao', 'endometrio'];
+        }
+      }
+      const activeKeys = new Set(labelList);
+      const w = window.innerWidth, h = window.innerHeight;
+      const topSafe = (document.querySelector('.hud-top')?.getBoundingClientRect().bottom || 60) + 38;
+      const botSafe = (document.querySelector('.hud-bottom')?.getBoundingClientRect().top || h - 105) - 16;
+
+      for (const key of Object.keys(ANCHORS)) {
+        const a = ANCHORS[key];
+        const el = calloutEls[key];
+        const showThis = activeKeys.has(key) && (a.macro ? macroGroup.visible : microGroup.visible);
+        if (!showThis) {
+          el.style.opacity = '0';
+          continue;
+        }
+        projVec.copy(a.target()).project(camera);
+        if (projVec.z > 1 || projVec.z < -1) {
+          el.style.opacity = '0';
+          continue;
+        }
+        const rawX = (projVec.x * 0.5 + 0.5) * w;
+        const rawY = (-projVec.y * 0.5 + 0.5) * h;
+        const sx = Math.max(92, Math.min(w - 92, rawX));
+        const sy = Math.max(topSafe, Math.min(botSafe, rawY));
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        el.style.opacity = '1';
+      }
+    }
+  }
+
+  /* ==========================================================================
+     14. LOOP DE ANIMAÇÃO & REDIMENSIONAMENTO
+  ========================================================================== */
+  buildStepNodes();
+  syncHud(true);
+  updatePlayBtn();
+
+  // Render síncrono inicial antes de exibir a cena (evita frame vazio no carregamento)
+  state.camCurPos.set(-0.75, 1.15, 16.2);
+  state.camCurTarget.set(-0.75, 1.05, 0.0);
+  updateScene(0.016, 0.05);
+  renderer.render(scene, camera);
+
+  let prevTime = performance.now();
+
+  function tick(now) {
+    requestAnimationFrame(tick);
+    const dt = Math.min(0.05, Math.max(0.0001, (now - prevTime) / 1000));
+    prevTime = now;
+    simClock += dt;
+
+    if (state.playing) {
+      // ~6.5 segundos por etapa na velocidade 1x
+      state.u += dt * 0.155 * state.speed;
+      if (state.u >= 7.0) {
+        state.u = 7.0;
+        state.playing = false;
+        updatePlayBtn();
+        syncHud(true);
+      } else {
+        syncHud();
+      }
+    }
+
+    updateScene(dt, simClock);
+    renderer.render(scene, camera);
+  }
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  document.getElementById('loader').classList.add('done');
+  requestAnimationFrame(tick);
+}
+
+loadThree()
+  .then(bootSimulation)
+  .catch(err => showFail(err.message || 'Erro inesperado ao inicializar Three.js.'));
+})();
+</script>
+</body>
+</html>
